@@ -1,8 +1,86 @@
 \section{Current Progress}
-% 摘要說明目前完成的工作，以及正在處理的項目。
+
+本專案探討同一張照片的不同區域使用不同的 Canny 門檻，能否找回更多低對比輪廓。若整張圖使用同一組門檻，物體交界的變化可能小於背景紋理的變化，造成輪廓斷裂和多餘的邊緣。後續會依人工標註衡量找回的輪廓和額外產生的邊緣。
+
+目前已在 BSDS500 開發集成功執行固定雙門檻 Canny。Notebook 能讀取原圖與各標註者的輪廓，輸出與原圖同尺寸的二值邊緣圖，並儲存影像 ID、前處理設定、雙門檻與套件版本。本次以一張開發集影像展示成功執行的結果。區域自適應門檻與正式輪廓配對列為下一階段工作。
 
 \section{Changes to Project Goals}
-% 對照原提案，交代目標有何調整及原因。若沿用原目標，可簡短說明。
+
+研究問題沿用原提案。後續比較固定門檻、全圖自適應、區域自適應，以及不做插值的區域自適應。全圖自適應對每張照片估計一組門檻，區域自適應則依各位置調整門檻。有插值的版本使用鄰近區塊的門檻值，使門檻在區塊間平滑過渡。無插值的版本直接使用所在區塊的門檻。比較時會檢查區塊交界附近是否較容易斷裂。
+
+本階段將四組共用的梯度方法定為 Lab Di Zenzo。Lab 將明度與兩個色彩分量分開，可檢查明暗相近、顏色有差的交界。四組共用前處理、梯度計算、邊緣細化及雙門檻連接，以便觀察門檻估計方式的影響。灰階 Canny、RGB 通道聯集與 BGR Di Zenzo 可用於固定門檻的輸入對照。
 
 \section{Baseline on the Target Data}
-% 交代基準方法、目標資料與執行設定，放入能看出程式成功執行的輸出示例。
+
+\subsection{Data and setup}
+
+試跑使用 BSDS500 開發集（\texttt{trainval}）的影像 \texttt{100075}。開發集由原訓練集和驗證集合併而成，共 300 張，供開發與調參使用。這張影像為 $481\times321$ 像素，附有六份人工輪廓標註。
+
+灰階基準先將影像轉成灰階，再以 $5\times5$ 高斯視窗（$\sigma=1.0$）平滑去噪。接著使用 OpenCV 的 \texttt{cv2.Canny} 偵測邊緣，使用 $3\times3$ Sobel 核心和 L2 梯度大小。整張圖的低門檻為 50，高門檻為 150。圖~\ref{fig:gray} 分開顯示六份人工輪廓，方便比較標註者對輪廓的判斷。
+
+\begin{figure}[!tb]
+  \centering
+  \includegraphics[width=\linewidth]{comparison.png}
+  \caption{影像 \texttt{100075} 的原圖、灰階 Canny 結果與六份人工輪廓。}
+  \label{fig:gray}
+\end{figure}
+
+\subsection{Color input comparison}
+
+圖~\ref{fig:gray} 的灰階結果大致抓到熊背外輪廓，但下半身有幾段明顯斷裂。水面和地面的局部亮度變化也常被判為邊緣。為檢查灰階化的影響，我以相同平滑設定與雙門檻，分別對 R、G、B 三個通道執行 Canny，再取三張邊緣圖的聯集。
+
+\twocolumn[{\begin{minipage}{\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{report_figure_2.png}
+  \captionof{figure}{影像 \texttt{100075} 的全圖比較。由左至右為原圖、灰階 Canny、RGB 通道聯集和第一份人工標註。原圖的 A 框是下巴與右前腳，B 框是後腳。兩區在圖~\ref{fig:detail} 放大。}
+  \label{fig:overview}
+  \medskip
+\end{minipage}}]
+
+圖~\ref{fig:overview} 顯示，RGB 通道取聯集後，前腿靠水面的外側和腹部下方多了幾段接近人工標註的線條。熊身、水面與地面的紋理線也增加，下半身仍有一些斷點。後續調整門檻時，會同時觀察找回的輪廓和多畫的紋理。
+
+我也試跑了 Di Zenzo~\cite{dizenzo1986}，先將三個通道的 Sobel 梯度合成，再做邊緣細化與雙門檻連接。BGR 和 Lab 兩版都在高斯平滑前轉成浮點數，保留平滑後的細微變化。在相同雙門檻下，BGR 版改用浮點平滑後新增 165 個邊緣點、移除 209 個，主要是局部線段變動。
+
+\begin{table}[!tb]
+  \centering
+  \caption{影像 \texttt{100075} 的試跑雙門檻與全圖輸出量。}
+  \label{tab:baseline}
+  \begin{tabular}{lrr}
+    \toprule
+    方法 & 低／高門檻 & 邊緣點數 \\
+    \midrule
+    灰階 Canny & 50／150 & 6,487 \\
+    RGB 通道聯集 & 50／150 & 9,839 \\
+    BGR Di Zenzo & 55／135 & 6,833 \\
+    Lab Di Zenzo & 34／84 & 6,976 \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+表~\ref{tab:baseline} 列出各組試跑參數與實際輸出點數。Lab 版的初值參照其他 12 張開發圖的輸出點數選定。
+
+\newpage
+\subsection{Evaluation protocol}
+
+先在開發集實作四組共用的邊緣偵測與輪廓配對流程。每張圖的預測邊緣分別與各標註者的輪廓在容許距離內做一對一配對，再統計低對比區域的召回率（找回的人工輪廓比例）和精確率（預測邊緣中能配到人工標註的比例）。
+
+局部對比度用 $15\times15$ 灰階視窗內的 P90 與 P10 亮度差衡量。彙整開發集人工輪廓位置的局部對比度，取第 25 百分位數（P25）作為低對比判定點。低於或等於此值的位置歸為低對比區域，各組在同一張圖上共用這個判定結果。
+
+\twocolumn[{\begin{minipage}{\textwidth}
+  \centering
+  \includegraphics[width=\textwidth]{report_figure_3.png}
+  \captionof{figure}{圖~\ref{fig:overview} 的局部比較。上排為下巴與右前腳（A），下排為後腳（B）。綠箭頭指向 Lab 畫得較清楚的後腳線段，橘箭頭在人工標註上指出三種方法共同漏掉的後側輪廓。}
+  \label{fig:detail}
+  \medskip
+\end{minipage}}]
+
+\subsection{Local contour observations}
+
+圖~\ref{fig:detail} 中，BGR 與 Lab 兩版 Di Zenzo 的下巴都有缺口。Lab 在後腳畫出一段比 BGR 連續的輪廓，但三種方法都漏掉部分右前腳及後腳的後側輪廓。這些是單張影像的觀察，後續會以完整開發集的人工輪廓評估。
+
+\section{Next Steps}
+
+固定門檻組會在開發集比較 Lab Di Zenzo 的候選雙門檻，依全圖 F1（精確率與召回率的調和平均）選定設定，再記錄低對比區域的精確率、召回率和未配對點數。平滑會比較 $\sigma=1,\,1.5,\,2$，隨尺度調整視窗並重選門檻，觀察背景細紋和較淡輪廓會留下多少。
+
+\newpage
+若誤畫的線多為孤立短段，再試著於雙門檻連接後濾除少於一定像素數的邊緣，檢查未配對點減少時，是否也漏掉短的人工輪廓。選好設定並固定配對規則與低對比判定點後，才使用保留的 200 張測試圖。
