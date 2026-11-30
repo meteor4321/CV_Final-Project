@@ -1,0 +1,35 @@
+{
+  "run_time": "2026-11-29T23:22:32.450354+08:00",
+  "dataset": "BSDS500",
+  "split": "trainval",
+  "image_id": "100075",
+  "image": "images/trainval/100075.jpg",
+  "annotation": "ground_truth/trainval/100075.mat",
+  "width": 481,
+  "height": 321,
+  "annotator_count": 6,
+  "preprocessing": {
+    "grayscale_conversion": "COLOR_BGR2GRAY",
+    "gaussian_kernel": [
+      5,
+      5
+    ],
+    "gaussian_sigma_x": 1.0,
+    "gaussian_sigma_y": 1.0,
+    "gaussian_border": "BORDER_DEFAULT"
+  },
+  "canny": {
+    "low_threshold": 50,
+    "high_threshold": 150,
+    "sobel_aperture": 3,
+    "l2_gradient": true
+  },
+  "edge_pixels": 6487,
+  "versions": {
+    "python": "3.12.13",
+    "opencv": "5.1.0",
+    "scipy": "1.18.1",
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2"
+  }
+}

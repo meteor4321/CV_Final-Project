@@ -1,0 +1,44 @@
+% !TeX program = latexmk
+% CVPR 2026 Paper Template; see https://github.com/cvpr-org/author-kit
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage{cvpr}
+\input{preamble}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\confName{CVPR}
+\def\confYear{2026}
+
+% 期末報告（12/23）正文至少四頁，參考文獻另計。
+% 寫進度報告（12/2）時，把 \progressreportfalse 改成 \progressreporttrue，目標三頁。
+\newif\ifprogressreport
+\progressreportfalse
+
+\title{報告題名}
+\author{姓名與學號}
+
+\begin{document}
+\maketitle
+\ifprogressreport
+  \input{sec/progress}
+\else
+  \input{sec/0_abstract}
+  \input{sec/1_intro}
+  \input{sec/2_related_work}
+  \input{sec/3_method}
+  \input{sec/4_results}
+  \input{sec/5_discussion_conclusion}
+
+  % 單人組可省略。多人組請啟用這一節，交代每位成員各自完成的工作。
+  % \section{Statement of Individual Contribution}
+\fi
+
+% 將引用條目加到 main.bib，在正文使用 \cite{引用鍵}，並取消下方兩行的註解。
+% 期末報告的參考文獻須附上用到的外部程式碼和資料集網址。
+% \bibliographystyle{ieeenat_fullname}
+% \bibliography{main}
+
+% 期末繳交項目包括報告 PDF、簡報投影片和原始程式碼。
+\end{document}

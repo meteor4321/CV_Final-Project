@@ -1,0 +1,91 @@
+{
+  "run_time": "2026-11-30T17:10:18.637965+08:00",
+  "dataset": "BSDS500",
+  "split": "trainval",
+  "image_id": "100075",
+  "image": "images/trainval/100075.jpg",
+  "annotation": "ground_truth/trainval/100075.mat",
+  "width": 481,
+  "height": 321,
+  "annotator_count": 6,
+  "preprocessing": {
+    "grayscale_conversion": "COLOR_BGR2GRAY",
+    "gaussian_kernel": [
+      5,
+      5
+    ],
+    "gaussian_sigma_x": 1.0,
+    "gaussian_sigma_y": 1.0,
+    "gaussian_border": "BORDER_DEFAULT"
+  },
+  "canny": {
+    "low_threshold": 50,
+    "high_threshold": 150,
+    "sobel_aperture": 3,
+    "l2_gradient": true
+  },
+  "edge_pixels": 6487,
+  "color_methods": {
+    "channel_union": {
+      "method": "channel_union",
+      "gaussian_dtype": "uint8",
+      "low_threshold": 50,
+      "high_threshold": 150,
+      "edge_pixels": 9839
+    },
+    "di_zenzo": {
+      "method": "di_zenzo",
+      "gaussian_dtype": "float32",
+      "low_threshold": 55,
+      "high_threshold": 135,
+      "edge_pixels": 6833,
+      "gradient_scale": 0.5773502691896258,
+      "sobel_border": "BORDER_REPLICATE",
+      "canny_input": "rounded int16 gradient components",
+      "reference": "https://doi.org/10.1016/0734-189X(86)90223-9"
+    },
+    "di_zenzo_lab": {
+      "method": "di_zenzo_lab",
+      "gaussian_dtype": "float32",
+      "low_threshold": 34,
+      "high_threshold": 84,
+      "edge_pixels": 6976,
+      "gradient_scale": 1.472243186433546,
+      "sobel_border": "BORDER_REPLICATE",
+      "canny_input": "rounded int16 gradient components",
+      "reference": "https://doi.org/10.1016/0734-189X(86)90223-9",
+      "color_conversion": "COLOR_BGR2Lab on float32 BGR divided by 255, before Gaussian blur"
+    }
+  },
+  "versions": {
+    "python": "3.12.13",
+    "opencv": "5.1.0",
+    "scipy": "1.18.1",
+    "numpy": "2.5.5",
+    "matplotlib": "3.11.2"
+  },
+  "color_comparison": {
+    "file": "color_comparison.png",
+    "annotation_index": 1,
+    "case_order": [
+      "channel_union",
+      "di_zenzo",
+      "float_smoothing_delta",
+      "di_zenzo_lab"
+    ],
+    "control": "channel_union",
+    "zoom_box_xyxy": [
+      70,
+      155,
+      215,
+      244
+    ]
+  },
+  "float_smoothing_delta": {
+    "method": "di_zenzo",
+    "old_gaussian_dtype": "uint8",
+    "new_gaussian_dtype": "float32",
+    "added_edge_pixels": 165,
+    "removed_edge_pixels": 209
+  }
+}

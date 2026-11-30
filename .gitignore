@@ -1,0 +1,14 @@
+/.venv/
+/Dataset_BSDS500/
+/References/
+/final-project-2026.pdf
+**/__pycache__/
+**/.ipynb_checkpoints/
+**/build/
+**/.vscode/
+**/.obsidian/
+**/.copilot/
+**/.agents/
+/CV_Obsidian/copilot/
+*.pdf
+*.zip
