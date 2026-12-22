@@ -1,0 +1,127 @@
+"""依凍結設定輸出例圖，並檢查「強梯度區塊門檻被調高」的影響。只用 trainval。
+
+    python render_results.py            例圖（熊 100075、水牛 80099）
+    python render_results.py diagnose   300 張開發圖依縮放係數分組的召回率
+"""
+
+import json
+import sys
+
+import matplotlib
+matplotlib.use("Agg")
+import cv2
+import matplotlib.pyplot as plt
+import numpy as np
+
+from adaptive_canny import METHODS, Config, EdgeDetector
+from boundary_eval import Matcher, image_ids, load_image, load_truth, local_contrast, scores
+from experiment_core import parallel_map
+from run_experiment import FROZEN, OUT
+
+plt.rcParams["font.sans-serif"] = ["Microsoft JhengHei", "Noto Sans CJK TC", "Noto Sans CJK JP", "DejaVu Sans"]
+NAMES = {"fixed": "固定門檻", "global": "全圖自適應", "region": "區域自適應",
+         "region_step": "區域自適應（無插值）"}
+HIT, EXTRA, MISS, GAIN = (0, 158, 115), (230, 159, 0), (213, 40, 40), (0, 114, 178)
+
+
+def settings():
+    frozen = json.loads(FROZEN.read_text(encoding="utf-8"))
+    return {m: Config(**frozen["configs"][m]) for m in METHODS}, frozen["low_contrast_limit"]
+
+
+def draw(shape, *layers):
+    """白底，依序疊上 (遮罩, 顏色)，線條加粗以便縮圖後仍看得見。"""
+    canvas = np.full((*shape, 3), 255, np.uint8)
+    for mask, color in layers:
+        canvas[cv2.dilate(mask.astype(np.uint8), np.ones((2, 2), np.uint8)) > 0] = color
+    return canvas
+
+
+def analyse(image_id, methods=METHODS):
+    configs, limit = settings()
+    image, truths = load_image("trainval", image_id), load_truth("trainval", image_id)
+    detector = EdgeDetector(image)
+    matcher = Matcher(detector.thin > 0, truths)
+    low = local_contrast(image) <= limit
+    out = {}
+    for method in methods:
+        edges = detector.detect(configs[method])
+        hits = list(matcher.match(edges))
+        out[method] = {"edges": edges, "tp": np.any([h[0] for h in hits], axis=0),
+                       "found": [h[1] for h in hits],
+                       "score": np.stack(scores(matcher.count(edges, [np.ones_like(low), low])), -1)}
+    return image, truths, detector, configs, low, out
+
+
+def figures(image_id):
+    image, truths, detector, configs, low, out = analyse(image_id)
+    shape, rgb = low.shape, cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
+    every = np.any(truths, axis=0)
+
+    fig, axes = plt.subplots(2, 3, figsize=(15, 7.6), layout="constrained")
+    panels = [(rgb, "輸入影像"), (draw(shape, (every, (0, 0, 0))), "人工輪廓（所有標註者）")]
+    for method in METHODS:
+        o = out[method]
+        (p, r, f), (_, rl, _) = o["score"]
+        panels.append((draw(shape, (o["edges"] & ~o["tp"], EXTRA), (o["tp"], HIT)),
+                       f"{NAMES[method]}\nP={p:.2f}  R={r:.2f}  F1={f:.2f}  低對比 R={rl:.2f}"))
+    for ax, (panel, title) in zip(axes.flat, panels):
+        ax.imshow(panel)
+        ax.set_title(title, fontsize=13)
+        ax.axis("off")
+    fig.suptitle(f"影像 {image_id}（trainval）　綠：配到人工輪廓　橘：未配對", fontsize=14)
+    fig.savefig(OUT / f"{image_id}_methods.png", dpi=150)
+    plt.close(fig)
+
+    # 全圖組與區域組的輪廓差異：只要有任一位標註者的輪廓點被找回就算找回。
+    found = {m: np.any(out[m]["found"], axis=0) for m in ("global", "region")}
+    fig, axes = plt.subplots(1, 3, figsize=(15, 4), layout="constrained")
+    axes[0].imshow(rgb)
+    axes[0].set_title("輸入影像", fontsize=13)
+    scale = detector.high_threshold(configs["region"]) / detector.high_threshold(configs["global"])
+    shown = axes[1].imshow(scale, cmap="PuOr_r", vmin=0.25, vmax=1.75)
+    axes[1].set_title("區域組門檻 ÷ 全圖組門檻", fontsize=13)
+    fig.colorbar(shown, ax=axes[1], shrink=0.8)
+    axes[2].imshow(draw(shape, (every, (205, 205, 205)),
+                        (found["region"] & ~found["global"], GAIN),
+                        (found["global"] & ~found["region"], MISS)))
+    axes[2].set_title("藍：只有區域組找回　紅：只有全圖組找回", fontsize=13)
+    for ax in axes:
+        ax.axis("off")
+    fig.savefig(OUT / f"{image_id}_region_vs_global.png", dpi=150)
+    plt.close(fig)
+    print(image_id, {m: np.round(out[m]["score"], 3).tolist() for m in METHODS})
+
+
+def _scale_groups(image_id):
+    """人工輪廓點依「區域門檻比全圖低／高」與是否低對比分成四組，計算兩法找回數。"""
+    image, truths, detector, configs, low, out = analyse(image_id, ("global", "region"))
+    raised = (detector.high_threshold(configs["region"]) >
+              detector.high_threshold(configs["global"]))
+    groups = [~raised & low, ~raised & ~low, raised & low, raised & ~low]
+    return [[sum(np.count_nonzero(t & g) for t in truths),
+             *(sum(np.count_nonzero(h & g) for h in out[m]["found"]) for m in ("global", "region"))]
+            for g in groups]
+
+
+def diagnose():
+    ids = image_ids("trainval")
+    names = ("門檻降低、低對比", "門檻降低、其他", "門檻升高、低對比", "門檻升高、其他")
+    parts = np.array(parallel_map(_scale_groups, ids))
+    result = {}
+    for label, table in (("trainval", parts.sum(0)), ("80099", parts[ids.index("80099")]),
+                         ("100075", parts[ids.index("100075")])):
+        result[label] = {n: {"gt_points": int(a), "recall_global": b / a if a else None,
+                             "recall_region": c / a if a else None}
+                         for n, (a, b, c) in zip(names, table)}
+    text = json.dumps(result, ensure_ascii=False, indent=2)
+    (OUT / "threshold_direction_recall.json").write_text(text, encoding="utf-8")
+    print(text)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["diagnose"]:
+        diagnose()
+    else:
+        for image_id in ("100075", "80099"):
+            figures(image_id)
