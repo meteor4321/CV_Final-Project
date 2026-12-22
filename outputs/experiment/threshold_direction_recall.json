@@ -1,0 +1,68 @@
+{
+  "trainval": {
+    "門檻降低、低對比": {
+      "gt_points": 767610,
+      "recall_global": 0.25789007438673284,
+      "recall_region": 0.2701736558929665
+    },
+    "門檻降低、其他": {
+      "gt_points": 1496698,
+      "recall_global": 0.7799135162871869,
+      "recall_region": 0.7980267228258473
+    },
+    "門檻升高、低對比": {
+      "gt_points": 246168,
+      "recall_global": 0.39879269442007087,
+      "recall_region": 0.3490908647752754
+    },
+    "門檻升高、其他": {
+      "gt_points": 1937525,
+      "recall_global": 0.8589365298512277,
+      "recall_region": 0.823466019793293
+    }
+  },
+  "80099": {
+    "門檻降低、低對比": {
+      "gt_points": 2390,
+      "recall_global": 0.4225941422594142,
+      "recall_region": 0.4225941422594142
+    },
+    "門檻降低、其他": {
+      "gt_points": 1262,
+      "recall_global": 0.9865293185419969,
+      "recall_region": 0.9865293185419969
+    },
+    "門檻升高、低對比": {
+      "gt_points": 0,
+      "recall_global": null,
+      "recall_region": null
+    },
+    "門檻升高、其他": {
+      "gt_points": 0,
+      "recall_global": null,
+      "recall_region": null
+    }
+  },
+  "100075": {
+    "門檻降低、低對比": {
+      "gt_points": 7599,
+      "recall_global": 0.44163705750756677,
+      "recall_region": 0.44163705750756677
+    },
+    "門檻降低、其他": {
+      "gt_points": 10125,
+      "recall_global": 0.9029135802469136,
+      "recall_region": 0.9029135802469136
+    },
+    "門檻升高、低對比": {
+      "gt_points": 0,
+      "recall_global": null,
+      "recall_region": null
+    },
+    "門檻升高、其他": {
+      "gt_points": 0,
+      "recall_global": null,
+      "recall_region": null
+    }
+  }
+}

@@ -44,7 +44,7 @@ def _contour_contrast(image_id):
 
 
 def contour_contrast(ids):
-    """所有人工輪廓位置的局部對比，用來估低對比上限。"""
+    """所有人工輪廓位置的局部對比，用來估低對比臨界值。"""
     return np.concatenate(parallel_map(_contour_contrast, ids))
 
 

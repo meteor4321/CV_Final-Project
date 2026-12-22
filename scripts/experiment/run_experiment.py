@@ -1,6 +1,6 @@
 """四組門檻的選參與正式比較。
 
-    python run_experiment.py tune       只用 trainval：低對比上限、掃描參數、凍結設定
+    python run_experiment.py tune       只用 trainval：低對比臨界值、掃描參數、凍結設定
     python run_experiment.py test       讀取凍結設定，在 test 200 張上比較四組
     python run_experiment.py trainval   同上，改在 trainval 上計算
 
@@ -204,9 +204,9 @@ def tune():
     ids = image_ids("trainval")
     print(f"裝置：{device_name()}　圖片：{len(ids)} 張", flush=True)
 
-    print("\n準備 1／2：估計低對比上限", flush=True)
+    print("\n準備 1／2：估計低對比臨界值", flush=True)
     limit = float(np.percentile(contour_contrast(ids), 25))
-    print(f"低對比上限：{limit:g}", flush=True)
+    print(f"低對比臨界值：{limit:g}", flush=True)
 
     print("\n準備 2／2：計算共用梯度並放進 GPU", flush=True)
     scan = Scan(BatchScanner("trainval", ids, limit, SIGMAS), OUT / "trainval_scan.csv")
