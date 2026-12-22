@@ -6,12 +6,16 @@
 
 import json
 import sys
+from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
 import cv2
 import matplotlib.pyplot as plt
 import numpy as np
+
+# 共用模組放在專案根目錄的 src。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from adaptive_canny import METHODS, Config, EdgeDetector
 from boundary_eval import Matcher, image_ids, load_image, load_truth, local_contrast, scores

@@ -1,12 +1,16 @@
 """Render the two report figures from the recorded BSDS500 baseline run."""
 
 import json
+import sys
 from pathlib import Path
 
 import cv2
 import matplotlib
 import numpy as np
 from scipy.io import loadmat
+
+# 共用模組放在專案根目錄的 src。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from color_edges import detect_edges
 
@@ -15,7 +19,7 @@ import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 RUN_DIR = ROOT / "outputs" / "baseline" / "100075"
 # Exclusive right and bottom bounds in the original 481 × 321 image.
 REGIONS = (

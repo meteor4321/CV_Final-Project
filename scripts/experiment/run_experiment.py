@@ -20,10 +20,14 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict
+from pathlib import Path
 
 import cv2
 import numpy as np
 import scipy
+
+# 共用模組放在專案根目錄的 src。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from adaptive_canny import METHODS, Config
 from boundary_eval import FIELDS, MAX_DIST, ROOT, image_ids, scores

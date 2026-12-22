@@ -21,7 +21,7 @@
 | [邊緣偵測實作與評估](CV_Obsidian/邊緣偵測實作與評估.md) | 資料下載、資料分割、門檻公式、邊界配對與評估規則。 |
 | [課程說明 final-project-2026.pdf](https://chatgpt.com/library?file_id=libfile_3b4a760b5bd48191a8ecad8342da63a1&account_id=personal) | 課程規定與評分。實際截止時刻和最新公告以 TronClass 為準。 |
 
-先盤點現有檔案和進度，再決定要續寫、修正還是新增。LaTeX 提案主檔位於 `author-kit-CVPR2026-v1-latex/proposal/main.tex`，新報告可從同層的 `template/` 複製。每份報告的 PDF 和編譯中間檔會輸出到各自的 `build/`。編輯前請查目前環境的實際路徑、主檔、章節及文獻檔。
+資料夾分工見 [README](README.md)。先盤點現有檔案和進度，再決定要續寫、修正還是新增。LaTeX 提案主檔位於 `author-kit-CVPR2026-v1-latex/proposal/main.tex`，新報告可從同層的 `template/` 複製。每份報告的 PDF 和編譯中間檔會輸出到各自的 `build/`。編輯前請查目前環境的實際路徑、主檔、章節及文獻檔。
 
 ## 課程交付
 

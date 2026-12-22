@@ -1,7 +1,13 @@
 """快速檢查：與 cv2.Canny 逐像素比對、門檻公式算例、一對一配對算例。"""
 
+import sys
+from pathlib import Path
+
 import cv2
 import numpy as np
+
+# 共用模組放在專案根目錄的 src。
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from adaptive_canny import Config, EdgeDetector, hysteresis
 from boundary_eval import Matcher, image_ids, load_image, load_truth
