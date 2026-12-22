@@ -20,7 +20,8 @@ EPSILON = 1e-6
 @dataclass(frozen=True)
 class Config:
     method: str
-    ratio: float = 0.4           # 低門檻 / 高門檻
+    sigma: float = 1.0           # 高斯平滑強度，四組共用
+    ratio: float = 0.4           # 低門檻 / 高門檻，四組共用
     high: float = 84.0           # 只有 fixed 使用
     alpha: float = 1.5           # 以下只有自適應組使用
     tau: float = 20.0
@@ -33,10 +34,11 @@ class Config:
         return replace(self, **changes)
 
 
-def lab_gradient(image_bgr, sigma=1.0, kernel=(5, 5)):
+def lab_gradient(image_bgr, sigma=1.0):
     """回傳梯度大小，以及取整後的 x、y 分量（與 color_edges.detect_edges 相同）。"""
     lab = cv2.cvtColor(image_bgr.astype(np.float32) / 255.0, cv2.COLOR_BGR2Lab)
-    lab = cv2.GaussianBlur(lab, kernel, sigmaX=sigma, sigmaY=sigma, borderType=cv2.BORDER_DEFAULT)
+    size = 2 * int(np.ceil(2 * sigma)) + 1                     # sigma 越大，視窗越大；1.0 時為 5x5
+    lab = cv2.GaussianBlur(lab, (size, size), sigmaX=sigma, sigmaY=sigma, borderType=cv2.BORDER_DEFAULT)
     magnitude, direction = di_zenzo_gradient(lab)
     magnitude = magnitude * (DI_ZENZO_SCALE * LAB_GRADIENT_SCALE)
     dx = np.rint(magnitude * np.cos(direction)).astype(np.int16)
@@ -103,8 +105,8 @@ def interpolation_weights(size, block):
 class EdgeDetector:
     """快取一張圖的共用步驟，讓不同門檻設定只重算門檻與連接。"""
 
-    def __init__(self, image_bgr):
-        self.magnitude, self.dx, self.dy = lab_gradient(image_bgr)
+    def __init__(self, image_bgr, sigma=1.0):
+        self.magnitude, self.dx, self.dy = lab_gradient(image_bgr, sigma)
         self.thin = non_maximum_suppression(self.dx, self.dy)
         self._global, self._blocks = {}, {}
 

@@ -21,7 +21,7 @@
 
 ## 執行實驗
 
-用 Colab 開啟 `notebooks/four_methods_colab.ipynb`，選 GPU 後全部執行。各步驟也可以單獨執行：
+在 VS Code 開啟 `notebooks/four_methods_colab.ipynb`，用 Colab 擴充功能連到 GPU 後全部執行。各步驟也可以單獨執行：
 
 ```
 python scripts/experiment/check_methods.py

@@ -74,11 +74,17 @@ def _evaluate_image(job):
     if border_block is not None:
         masks.append(near_block_border(image.shape[:2], border_block))
 
-    detector = EdgeDetector(image)
-    matcher = Matcher(detector.thin > 0, truths)
+    # 平滑強度不同，細化結果就不同，因此每種 sigma 各準備一次。
+    stages = {}
+
+    for sigma in {config.sigma for config in configs}:
+        detector = EdgeDetector(image, sigma)
+        stages[sigma] = detector, Matcher(detector.thin > 0, truths)
+
     cache, result = {}, []
 
     for config in configs:
+        detector, matcher = stages[config.sigma]
         edges = detector.detect(config)
         key = np.packbits(edges).tobytes()                     # 不同設定常得到相同邊緣圖
 

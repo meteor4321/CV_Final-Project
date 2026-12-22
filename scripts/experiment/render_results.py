@@ -44,7 +44,7 @@ def draw(shape, *layers):
 def analyse(image_id, methods=METHODS):
     configs, limit = settings()
     image, truths = load_image("trainval", image_id), load_truth("trainval", image_id)
-    detector = EdgeDetector(image)
+    detector = EdgeDetector(image, configs["fixed"].sigma)
     matcher = Matcher(detector.thin > 0, truths)
     low = local_contrast(image) <= limit
     out = {}

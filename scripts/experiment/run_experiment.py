@@ -5,10 +5,10 @@
     python run_experiment.py trainval   同上，改在 trainval 上計算
 
 選參規則（只看全圖 F1）：
-1. 以初值（32x32、P90、[0.5, 1.5]）掃描。低／高門檻比例取固定、全圖、區域三組
-   最佳 F1 的平均最高者，四組共用。
-2. 區塊大小、百分位、係數範圍一次改一項，每次都重掃 alpha 與 tau，各取最佳值。
-3. 把各項最佳值合併後重掃，與初值相比，取 F1 較高者。
+1. 平滑強度 sigma 與低／高門檻比例由四組共用，兩者一起掃描，取固定、全圖、區域三組
+   最佳 F1 的平均最高者，避免偏袒其中一組。
+2. 區域組的區塊大小、百分位、係數範圍全部交叉組合掃描，每種組合都重掃 alpha 與 tau。
+3. 在各組領先的設定附近，用更細的間距再掃一次。
 4. 掃描用 GPU 近似配對；各組前三名改用最小成本配對重算，再定案。
 5. 無插值組沿用區域組參數，不另外調整。
 """
@@ -20,6 +20,7 @@ import subprocess
 import sys
 import time
 from dataclasses import asdict
+from itertools import product
 from pathlib import Path
 
 import cv2
@@ -40,28 +41,29 @@ TUNED = ("fixed", "global", "region")
 
 # ---------- 搜尋範圍 ----------
 
-RATIOS = (0.3, 0.4, 0.5)
-HIGHS = tuple(range(60, 201, 10))
-TAUS = (20, 40, 60, 80, 100)
+SIGMAS = (1.0, 1.5, 2.0, 2.5, 3.0)
+RATIOS = (0.3, 0.4, 0.5, 0.6, 0.7)
+HIGHS = tuple(range(20, 201, 20))
+TAUS = (10, 40, 70)
 
 # 百分位不同，梯度尺度也不同，alpha 的掃描範圍跟著平移。
 ALPHAS = {
-    85: np.arange(1.2, 3.01, 0.2),
-    90: np.arange(1.0, 2.21, 0.1),
-    95: np.arange(0.6, 1.51, 0.1),
+    85: np.arange(1.2, 3.01, 0.3),
+    90: np.arange(1.0, 2.21, 0.2),
+    95: np.arange(0.6, 1.51, 0.15),
 }
 
-VARIANTS = {
-    "block": ({"block": 16}, {"block": 64}),
-    "percentile": ({"percentile": 85.0}, {"percentile": 95.0}),
-    "clip": ({"clip_low": 0.75, "clip_high": 1.25}, {"clip_low": 0.25, "clip_high": 1.75}),
-}
+BLOCKS = (16, 32, 64)
+PERCENTILES = (85.0, 90.0, 95.0)
+
+# 後三種限制「調高門檻」的幅度，用來檢查強梯度區塊漏掉輪廓的問題。
+CLIPS = ((0.5, 1.5), (0.75, 1.25), (0.25, 1.75), (0.5, 1.25), (0.5, 1.0), (0.25, 1.0))
 
 FINALISTS = 3
 
 
 def grid(base):
-    """一個方法要掃描的所有設定。"""
+    """一個方法的粗略掃描範圍。"""
     if base.method == "fixed":
         return [base.but(high=float(high)) for high in HIGHS]
 
@@ -69,6 +71,19 @@ def grid(base):
         base.but(alpha=round(float(alpha), 3), tau=float(tau))
         for alpha in ALPHAS[int(base.percentile)]
         for tau in TAUS
+    ]
+
+
+def neighbours(config):
+    """領先設定附近的細部範圍。"""
+    if config.method == "fixed":
+        return [config.but(high=config.high + step) for step in range(-15, 16, 5)]
+
+    return [
+        config.but(alpha=round(config.alpha + d_alpha, 3), tau=config.tau + d_tau)
+        for d_alpha in (-0.1, -0.05, 0.0, 0.05, 0.1)
+        for d_tau in (-15, -5, 0, 5, 15)
+        if config.tau + d_tau > 0
     ]
 
 
@@ -84,20 +99,23 @@ class Scan:
         self.writer.writerow(["matching", *Config.__dataclass_fields__,
                               "P", "R", "F1", "P_low", "R_low", "F1_low"])
 
-    def best(self, base):
-        """掃描 base 的整個範圍，回傳最高 F1。"""
-        start = time.time()
-        configs = grid(base)
-        p, r, f = self.scanner.scores(configs)
+    def run(self, configs):
+        """計算還沒掃過的設定，回傳這批設定中的最高 F1。"""
+        fresh = [c for c in dict.fromkeys(configs) if c not in self.f1]
 
-        self.f1.update(zip(configs, f[:, 0]))
-        self.save("greedy", configs, p, r, f)
+        if fresh:
+            p, r, f = self.scanner.scores(fresh)
+            self.f1.update(zip(fresh, f[:, 0]))
+            self.save("greedy", fresh, p, r, f)
 
-        top = int(np.argmax(f[:, 0]))
-        print(f"  {len(configs)} 組，{time.time() - start:.0f} 秒，"
-              f"最佳 F1={f[top, 0]:.4f}　{describe(configs[top])}", flush=True)
+        return max(self.f1[c] for c in configs)
 
-        return f[top, 0]
+    def top(self, method, count, **shared):
+        """某方法目前 F1 最高的幾個設定，可用 shared 限定共用參數。"""
+        pool = [c for c in self.f1 if c.method == method
+                and all(getattr(c, name) == value for name, value in shared.items())]
+
+        return sorted(pool, key=self.f1.get, reverse=True)[:count]
 
     def save(self, matching, configs, p, r, f):
         for k, config in enumerate(configs):
@@ -109,9 +127,10 @@ class Scan:
 
 def describe(config):
     if config.method == "fixed":
-        return f"fixed high={config.high:g} ratio={config.ratio}"
+        return f"fixed sigma={config.sigma} high={config.high:g} ratio={config.ratio}"
 
-    text = f"{config.method} alpha={config.alpha:g} tau={config.tau:g} ratio={config.ratio} P{config.percentile:g}"
+    text = (f"{config.method} sigma={config.sigma} alpha={config.alpha:g} tau={config.tau:g} "
+            f"ratio={config.ratio} P{config.percentile:g}")
 
     if config.method == "global":
         return text
@@ -119,51 +138,56 @@ def describe(config):
     return f"{text} block={config.block} clip=[{config.clip_low}, {config.clip_high}]"
 
 
-def choose_ratio(scan):
-    """三組最佳 F1 平均最高的低／高門檻比例，避免偏袒其中一組。"""
-    means = {}
-
-    for ratio in RATIOS:
-        print(f"低／高門檻比例 {ratio}", flush=True)
-        means[ratio] = np.mean([scan.best(Config(m, ratio=ratio)) for m in TUNED])
-
-    return max(means, key=means.get)
+def progress(done, total, start, text):
+    elapsed = time.time() - start
+    remaining = elapsed / done * (total - done)
+    print(f"  {done}/{total}　已用 {elapsed:.0f} 秒，約剩 {remaining:.0f} 秒　{text}", flush=True)
 
 
-def choose_region(scan, ratio):
-    """一次改一項，再把各項最佳值合併，與初值比較。"""
-    initial = Config("region")                                 # 其他項維持初值，比例為 0.4
-    initial_f1 = max(scan.f1[c] for c in grid(initial))
-    chosen = {}
+def choose_shared(scan):
+    """選出四組共用的 sigma 與低／高門檻比例。"""
+    pairs = list(product(SIGMAS, RATIOS))
+    means, start = {}, time.time()
 
-    for name, options in VARIANTS.items():
-        print(f"區域組改變 {name}", flush=True)
-        trials = [({}, initial_f1)]
-        trials += [(change, scan.best(initial.but(**change))) for change in options]
-        chosen.update(max(trials, key=lambda trial: trial[1])[0])
+    for done, (sigma, ratio) in enumerate(pairs, 1):
+        best = [scan.run(grid(Config(m, sigma=sigma, ratio=ratio))) for m in TUNED]
+        means[sigma, ratio] = np.mean(best)
+        progress(done, len(pairs), start, f"sigma={sigma} ratio={ratio} "
+                 + " ".join(f"{m}={v:.4f}" for m, v in zip(TUNED, best)))
 
-    start = Config("region", ratio=ratio)
+    sigma, ratio = max(means, key=means.get)
 
-    if not chosen:
-        return start
+    return {"sigma": sigma, "ratio": ratio}
 
-    print(f"區域組合併 {chosen}", flush=True)
-    merged = start.but(**chosen)
-    better = scan.best(merged) > max(scan.f1[c] for c in grid(start))
 
-    return merged if better else start
+def search_region(scan, shared):
+    """區域組的區塊大小、百分位、係數範圍交叉掃描。"""
+    combos = list(product(BLOCKS, PERCENTILES, CLIPS))
+    start = time.time()
+
+    for done, (block, percentile, (low, high)) in enumerate(combos, 1):
+        best = scan.run(grid(Config("region", **shared, block=block, percentile=percentile,
+                                    clip_low=low, clip_high=high)))
+
+        if done % 6 == 0:
+            progress(done, len(combos), start,
+                     f"block={block} P{percentile:g} clip=[{low}, {high}] F1={best:.4f}")
 
 
 def warn_if_on_edge(config):
     """最佳值落在搜尋範圍邊緣時提醒，代表範圍可能不夠寬。"""
-    ranges = (
-        {"high": HIGHS} if config.method == "fixed"
-        else {"alpha": np.round(ALPHAS[int(config.percentile)], 3), "tau": TAUS}
-    )
+    ranges = {"sigma": SIGMAS, "ratio": RATIOS}
+
+    if config.method == "fixed":
+        ranges["high"] = HIGHS
+    else:
+        ranges["alpha"] = np.round(ALPHAS[int(config.percentile)], 3)
 
     for name, values in ranges.items():
-        if getattr(config, name) in (min(values), max(values)):
-            print(f"注意：{config.method} 的 {name}={getattr(config, name)} 在搜尋範圍邊緣", flush=True)
+        value = getattr(config, name)
+
+        if value <= min(values) or value >= max(values):
+            print(f"注意：{config.method} 的 {name}={value} 在搜尋範圍邊緣", flush=True)
 
 
 def tune():
@@ -180,28 +204,31 @@ def tune():
     limit = float(np.percentile(contour_contrast(ids), 25))
     print(f"低對比上限：{limit:g}", flush=True)
 
-    scan = Scan(BatchScanner("trainval", ids, limit), OUT / "trainval_scan.csv")
-    ratio = choose_ratio(scan)
-    print(f"共用比例：{ratio}", flush=True)
+    scan = Scan(BatchScanner("trainval", ids, limit, SIGMAS), OUT / "trainval_scan.csv")
 
-    region = choose_region(scan, ratio)
-    bases = {
-        "fixed": Config("fixed", ratio=ratio),
-        "global": Config("global", ratio=ratio, percentile=region.percentile),
-        "region": region,
-    }
+    print("\n第 1 段：共用的平滑強度與門檻比例", flush=True)
+    shared = choose_shared(scan)
+    print(f"共用設定：{shared}", flush=True)
 
-    if region.percentile != Config("global").percentile:
-        print("全圖組改用相同百分位", flush=True)
-        scan.best(bases["global"])
+    print("\n第 2 段：區域組參數交叉掃描", flush=True)
+    search_region(scan, shared)
+
+    print("\n第 3 段：在領先設定附近細掃", flush=True)
+    for config in scan.top("region", FINALISTS, **shared):
+        scan.run(neighbours(config))
+
+    # 全圖組與區域組用同一個百分位，差別才只剩「是否依位置調整」。
+    percentile = scan.top("region", 1, **shared)[0].percentile
+    scan.run(grid(Config("global", **shared, percentile=percentile)))
+    limits = {"fixed": shared, "global": {**shared, "percentile": percentile},
+              "region": {**shared, "percentile": percentile}}
+
+    for method in ("fixed", "global"):
+        scan.run(neighbours(scan.top(method, 1, **limits[method])[0]))
 
     # 決選：所有候選一起算，讓每張圖的共用步驟只做一次。
-    finalists = [
-        config
-        for base in bases.values()
-        for config in sorted(grid(base), key=scan.f1.get, reverse=True)[:FINALISTS]
-    ]
-    print(f"用正式配對重算 {len(finalists)} 組決選設定", flush=True)
+    finalists = [c for m in TUNED for c in scan.top(m, FINALISTS, **limits[m])]
+    print(f"\n第 4 段：用正式配對重算 {len(finalists)} 組決選設定", flush=True)
     p, r, f = scores(evaluate("trainval", ids, finalists, limit).sum(0))
     scan.save("exact", finalists, p, r, f)
 

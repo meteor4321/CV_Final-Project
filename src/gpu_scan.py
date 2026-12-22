@@ -117,22 +117,24 @@ def greedy_match(pred, truth):
 
 def _prepare(job):
     """在 CPU 完成單張圖的讀檔、共用梯度、NMS 與低對比遮罩。"""
-    split, image_id, limit = job
+    split, image_id, limit, sigmas = job
     image = load_image(split, image_id)
-    detector = EdgeDetector(image)
+    detectors = [EdgeDetector(image, sigma) for sigma in sigmas]
 
-    return (detector.magnitude.astype(np.float32), detector.thin.astype(np.float32),
+    return (np.stack([d.magnitude for d in detectors]).astype(np.float32),
+            np.stack([d.thin for d in detectors]).astype(np.float32),
             local_contrast(image) <= limit, np.stack(load_truth(split, image_id)))
 
 
 class ImageBatch:
     """尺寸相同的一批圖片。"""
 
-    def __init__(self, items):
+    def __init__(self, items, sigmas):
         magnitude, thin, low, truths = zip(*items)
 
-        self.magnitude = xp.asarray(np.stack(magnitude))
-        self.thin = xp.asarray(np.stack(thin))
+        # 以 sigma 為鍵，各存一批梯度與細化結果。
+        self.magnitude = dict(zip(sigmas, xp.asarray(np.stack(magnitude, axis=1))))
+        self.thin = dict(zip(sigmas, xp.asarray(np.stack(thin, axis=1))))
         self.low = xp.asarray(np.stack(low))
 
         # owner[a] 是第 a 份標註所屬的圖片編號。
@@ -144,51 +146,56 @@ class ImageBatch:
 
         self._global, self._blocks = {}, {}
 
-    def q_global(self, percentile):
-        if percentile not in self._global:
-            flat = self.magnitude.reshape(len(self.magnitude), -1)
-            self._global[percentile] = xp.percentile(flat, percentile, axis=1)
+    def q_global(self, sigma, percentile):
+        if (sigma, percentile) not in self._global:
+            magnitude = self.magnitude[sigma]
+            flat = magnitude.reshape(len(magnitude), -1)
+            self._global[sigma, percentile] = xp.percentile(flat, percentile, axis=1)
 
-        return self._global[percentile]
+        return self._global[sigma, percentile]
 
-    def q_blocks(self, block, percentile):
+    def q_blocks(self, sigma, block, percentile):
         """各圖各區塊的梯度百分位，形狀 (圖, 列, 行)。"""
-        if (block, percentile) not in self._blocks:
-            count, height, width = self.magnitude.shape
+        key = sigma, block, percentile
+
+        if key not in self._blocks:
+            magnitude = self.magnitude[sigma]
+            count, height, width = magnitude.shape
 
             rows = [
                 xp.stack([
-                    xp.percentile(self.magnitude[:, y:y + block, x:x + block].reshape(count, -1),
+                    xp.percentile(magnitude[:, y:y + block, x:x + block].reshape(count, -1),
                                   percentile, axis=1)
                     for x in range(0, width, block)
                 ], axis=1)
                 for y in range(0, height, block)
             ]
-            self._blocks[block, percentile] = xp.stack(rows, axis=1)
+            self._blocks[key] = xp.stack(rows, axis=1)
 
-        return self._blocks[block, percentile]
+        return self._blocks[key]
 
     def high_threshold(self, config):
         if config.method == "fixed":
             return config.high
 
-        q = self.q_global(config.percentile)[:, None, None]
+        q = self.q_global(config.sigma, config.percentile)[:, None, None]
         t_global = xp.maximum(config.alpha * q, config.tau)
 
         if config.method == "global":
             return t_global
 
-        ratio = xp.clip(self.q_blocks(config.block, config.percentile) / xp.maximum(q, EPSILON),
-                        config.clip_low, config.clip_high)
+        q_blocks = self.q_blocks(config.sigma, config.block, config.percentile)
+        ratio = xp.clip(q_blocks / xp.maximum(q, EPSILON), config.clip_low, config.clip_high)
         wy, wx = (xp.asarray(interpolation_weights(size, config.block))
-                  for size in self.magnitude.shape[1:])
+                  for size in self.low.shape[1:])
 
         return xp.maximum(t_global * (wy @ ratio @ wx.T), config.tau)
 
     def detect(self, config):
         high = self.high_threshold(config)
-        candidate = (self.thin > config.ratio * high) & (self.thin > 0)
-        strong = candidate & (self.thin > high)
+        thin = self.thin[config.sigma]
+        candidate = (thin > config.ratio * high) & (thin > 0)
+        strong = candidate & (thin > high)
 
         labels, count = label(candidate, structure=STRUCTURE)
         keep = xp.zeros(int(count) + 1, bool)
@@ -212,14 +219,14 @@ class ImageBatch:
 class BatchScanner:
     """把資料放進 GPU 一次，之後每組參數只重算門檻、連接與配對。"""
 
-    def __init__(self, split, ids, limit):
-        jobs = [(split, image_id, limit) for image_id in ids]
+    def __init__(self, split, ids, limit, sigmas=(1.0,)):
+        jobs = [(split, image_id, limit, sigmas) for image_id in ids]
 
         items = parallel_map(_prepare, jobs)
 
         # BSDS500 有橫式與直式兩種尺寸，各自成一批。
-        shapes = sorted({item[0].shape for item in items})
-        self.batches = [ImageBatch([i for i in items if i[0].shape == s]) for s in shapes]
+        shapes = sorted({item[2].shape for item in items})
+        self.batches = [ImageBatch([i for i in items if i[2].shape == s], sigmas) for s in shapes]
 
     def scores(self, configs):
         """回傳 P、R、F1，形狀皆為 (設定, 2)，第二維是全圖與低對比。"""

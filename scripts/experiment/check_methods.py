@@ -61,20 +61,21 @@ def main():
 def check_batch():
     """批次版（GPU 或 NumPy）的邊緣圖要與單張版完全相同。"""
     ids = image_ids("trainval")[::75]
-    scanner = BatchScanner("trainval", ids, 50)
+    scanner = BatchScanner("trainval", ids, 50, sigmas=(1.0, 2.0))
     configs = [
         Config("fixed", high=100),
         Config("global", tau=60),
         Config("region", tau=60),
+        Config("region", sigma=2.0, tau=30, clip_high=1.0),
         Config("region", block=16, percentile=85, alpha=1.8, clip_low=0.25, clip_high=1.75),
     ]
 
-    singles = [EdgeDetector(load_image("trainval", i)) for i in ids]
+    singles = {s: [EdgeDetector(load_image("trainval", i), s) for i in ids] for s in (1.0, 2.0)}
 
     for config in configs:
         for batch in scanner.batches:
-            shape = batch.thin.shape[1:]
-            expected = np.stack([d.detect(config) for d in singles if d.thin.shape == shape])
+            shape = batch.low.shape[1:]
+            expected = np.stack([d.detect(config) for d in singles[config.sigma] if d.thin.shape == shape])
             actual = batch.detect(config)
             actual = actual.get() if hasattr(actual, "get") else actual
             differ = np.count_nonzero(actual != expected)
