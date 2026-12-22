@@ -12,7 +12,7 @@ from scipy.io import loadmat
 from scipy.ndimage import percentile_filter
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse import coo_array, csr_array
-from scipy.sparse.csgraph import connected_components, maximum_flow
+from scipy.sparse.csgraph import connected_components
 
 ROOT = Path(__file__).resolve().parents[1]
 DATASET = ROOT / "Dataset_BSDS500"
@@ -94,19 +94,6 @@ def _minimum_cost_pairs(graph, radius):
     return np.concatenate(rows), np.concatenate(cols)
 
 
-def _maximum_pairs(graph):
-    """最多配對數，以最大流求解。maximum_bipartite_matching 在少數圖上會慢到數秒。"""
-    n, m = graph.shape
-    links = coo_array(graph)
-    source, sink = n + m, n + m + 1
-    rows = np.concatenate([np.full(n, source), links.row, n + np.arange(m)]).astype(np.int32)
-    cols = np.concatenate([np.arange(n), n + links.col, np.full(m, sink)]).astype(np.int32)
-    network = csr_array((np.ones(len(rows), np.int32), (rows, cols)), shape=(sink + 1, sink + 1))
-    flow = coo_array(maximum_flow(network, source, sink, method="dinic").flow)
-    used = (flow.data > 0) & (flow.row < n) & (flow.col < sink)
-    return flow.row[used], flow.col[used] - n
-
-
 class Matcher:
     """一張圖的配對器。候選點對只建一次，不同邊緣圖再取用自己的那幾列。
 
@@ -118,12 +105,8 @@ class Matcher:
         self.graphs = [candidate_graph(base, truth, max_dist)[0] for truth in truths]
         self.radius = max_dist * np.hypot(*base.shape)
 
-    def match(self, pred, exact=True):
-        """逐位標註者回傳兩張布林圖：配到的預測點、配到的人工點。
-
-        exact=True  最小成本配對（距離總和加未配對成本最低）。
-        exact=False 只求最多配對數，速度快，用於大量掃描參數。
-        """
+    def match(self, pred):
+        """逐位標註者做最小成本配對，回傳兩張布林圖：配到的預測點、配到的人工點。"""
         if np.any(pred & ~self.base):
             raise ValueError("Edge map contains pixels outside the candidate set")
         select = np.nonzero(pred[self.base])[0]
@@ -132,20 +115,17 @@ class Matcher:
             hit_pred, hit_truth = np.zeros_like(pred), np.zeros_like(truth)
             graph = whole[select]
             if graph.nnz:
-                if exact:
-                    rows, cols = _minimum_cost_pairs(graph, self.radius)
-                else:
-                    rows, cols = _maximum_pairs(graph)
+                rows, cols = _minimum_cost_pairs(graph, self.radius)
                 ty, tx = np.nonzero(truth)
                 hit_pred[py[rows], px[rows]] = True
                 hit_truth[ty[cols], tx[cols]] = True
             yield hit_pred, hit_truth
 
-    def count(self, pred, masks, exact=True):
+    def count(self, pred, masks):
         """先全圖配對，再依各遮罩計數。回傳形狀 (遮罩數, 4)，欄位見 FIELDS。"""
         any_hit = np.zeros_like(pred)
         result = np.zeros((len(masks), 4), np.int64)
-        for truth, (hit_pred, hit_truth) in zip(self.truths, self.match(pred, exact)):
+        for truth, (hit_pred, hit_truth) in zip(self.truths, self.match(pred)):
             any_hit |= hit_pred
             for row, mask in zip(result, masks):
                 row[2] += np.count_nonzero(hit_truth & mask)

@@ -5,6 +5,7 @@ import numpy as np
 
 from adaptive_canny import Config, EdgeDetector, hysteresis
 from boundary_eval import Matcher, image_ids, load_image, load_truth
+from gpu_scan import BatchScanner, device_name
 
 
 def main():
@@ -40,13 +41,42 @@ def main():
     # 筆記的四點算例：容許 2 像素時兩組點都能配對。
     pred, truth = np.zeros((1, 100), bool), np.zeros((1, 100), bool)
     pred[0, [2, 0]], truth[0, [1, 4]] = True, True
-    for exact in (True, False):
-        hp, ht = next(Matcher(pred, [truth], 2 / np.hypot(1, 100)).match(pred, exact))
-        assert hp.sum() == ht.sum() == 2
+    hp, ht = next(Matcher(pred, [truth], 2 / np.hypot(1, 100)).match(pred))
+    assert hp.sum() == ht.sum() == 2
+
     truths = load_truth("trainval", "80099")
     full = Matcher(truths[0], truths[:1]).count(truths[0], [np.ones_like(truths[0])])[0]
     assert full[0] == full[1] == full[2] == full[3]
     print("OK 雙門檻連接與一對一配對")
+
+    check_batch()
+
+
+def check_batch():
+    """批次版（GPU 或 NumPy）的邊緣圖要與單張版完全相同。"""
+    ids = image_ids("trainval")[::75]
+    scanner = BatchScanner("trainval", ids, 50)
+    configs = [
+        Config("fixed", high=100),
+        Config("global", tau=60),
+        Config("region", tau=60),
+        Config("region", block=16, percentile=85, alpha=1.8, clip_low=0.25, clip_high=1.75),
+    ]
+
+    singles = [EdgeDetector(load_image("trainval", i)) for i in ids]
+
+    for config in configs:
+        for batch in scanner.batches:
+            shape = batch.thin.shape[1:]
+            expected = np.stack([d.detect(config) for d in singles if d.thin.shape == shape])
+            actual = batch.detect(config)
+            actual = actual.get() if hasattr(actual, "get") else actual
+            differ = np.count_nonzero(actual != expected)
+
+            # GPU 的百分位以單精度計算，臨界點允許極少數差異。
+            assert differ <= 1e-3 * np.count_nonzero(expected), (config, differ)
+
+    print(f"OK 批次版與單張版一致（{device_name()}）")
 
 
 if __name__ == "__main__":

@@ -78,20 +78,26 @@ def hysteresis(thin, high, low):
 
 
 def block_percentiles(magnitude, block, percentile):
-    """各區塊的梯度百分位，以及區塊幾何中心。圖邊不足一格也保留。"""
+    """各區塊的梯度百分位。圖邊不足一格也保留。"""
     height, width = magnitude.shape
-    ys, xs = range(0, height, block), range(0, width, block)
-    q = np.array([[np.percentile(magnitude[y:y + block, x:x + block], percentile)
-                   for x in xs] for y in ys])
-    cy = np.array([(y + min(y + block, height) - 1) / 2 for y in ys])
-    cx = np.array([(x + min(x + block, width) - 1) / 2 for x in xs])
-    return q, cy, cx
+
+    return np.array([
+        [np.percentile(magnitude[y:y + block, x:x + block], percentile)
+         for x in range(0, width, block)]
+        for y in range(0, height, block)
+    ])
 
 
-def _weights(size, centers):
-    """一維線性插值的權重矩陣，超出兩端時沿用最外側的中心值。"""
-    basis = np.eye(len(centers))
-    return np.stack([np.interp(np.arange(size), centers, row) for row in basis], axis=1)
+def interpolation_weights(size, block):
+    """一維線性插值的權重矩陣，形狀 (像素, 區塊)。
+
+    控制點是各區塊的幾何中心，超出最外側中心時沿用該中心的值。
+    """
+    centers = np.array([(start + min(start + block, size) - 1) / 2
+                        for start in range(0, size, block)])
+    pixels = np.arange(size)
+
+    return np.stack([np.interp(pixels, centers, row) for row in np.eye(len(centers))], axis=1)
 
 
 class EdgeDetector:
@@ -111,16 +117,17 @@ class EdgeDetector:
         """逐像素的區塊縮放係數 r。"""
         key = (config.block, config.percentile)
         if key not in self._blocks:
-            q, cy, cx = block_percentiles(self.magnitude, *key)
-            height, width = self.magnitude.shape
-            self._blocks[key] = q, _weights(height, cy), _weights(width, cx)
-        q, wy, wx = self._blocks[key]
-        ratio = np.clip(q / max(self.q_global(config.percentile), EPSILON),
+            self._blocks[key] = block_percentiles(self.magnitude, *key)
+
+        ratio = np.clip(self._blocks[key] / max(self.q_global(config.percentile), EPSILON),
                         config.clip_low, config.clip_high)
-        if smooth:
-            return wy @ ratio @ wx.T
         height, width = self.magnitude.shape
         b = config.block
+
+        if smooth:
+            return (interpolation_weights(height, b) @ ratio
+                    @ interpolation_weights(width, b).T)
+
         return np.repeat(np.repeat(ratio, b, 0), b, 1)[:height, :width]
 
     def high_threshold(self, config):
