@@ -1,6 +1,7 @@
-"""依凍結設定輸出例圖，並檢查「強梯度區塊門檻被調高」的影響。只用 trainval。
+"""依凍結設定輸出例圖，並檢查「強梯度區塊門檻被調高」的影響。
 
     python render_results.py            例圖（熊 100075、水牛 80099）
+    python render_results.py test 108069 253092   指定測試圖（只用於展示，不調參數）
     python render_results.py diagnose   300 張開發圖依縮放係數分組的召回率
 """
 
@@ -41,9 +42,9 @@ def draw(shape, *layers):
     return canvas
 
 
-def analyse(image_id, methods=METHODS):
+def analyse(image_id, methods=METHODS, split="trainval"):
     configs, limit = settings()
-    image, truths = load_image("trainval", image_id), load_truth("trainval", image_id)
+    image, truths = load_image(split, image_id), load_truth(split, image_id)
     detector = EdgeDetector(image, configs["fixed"].sigma)
     matcher = Matcher(detector.thin > 0, truths)
     low = local_contrast(image) <= limit
@@ -57,8 +58,8 @@ def analyse(image_id, methods=METHODS):
     return image, truths, detector, configs, low, out
 
 
-def figures(image_id):
-    image, truths, detector, configs, low, out = analyse(image_id)
+def figures(image_id, split="trainval"):
+    image, truths, detector, configs, low, out = analyse(image_id, split=split)
     shape, rgb = low.shape, cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
     every = np.any(truths, axis=0)
 
@@ -73,7 +74,7 @@ def figures(image_id):
         ax.imshow(panel)
         ax.set_title(title, fontsize=13)
         ax.axis("off")
-    fig.suptitle(f"影像 {image_id}（trainval）　綠：配到人工輪廓　橘：未配對", fontsize=14)
+    fig.suptitle(f"影像 {image_id}（{split}）　綠：配到人工輪廓　橘：未配對", fontsize=14)
     fig.savefig(OUT / f"{image_id}_methods.png", dpi=150)
     plt.close(fig)
 
@@ -126,6 +127,11 @@ def diagnose():
 if __name__ == "__main__":
     if sys.argv[1:] == ["diagnose"]:
         diagnose()
+
+    elif sys.argv[1:2] == ["test"]:
+        for image_id in sys.argv[2:]:
+            figures(image_id, "test")
+
     else:
         for image_id in ("100075", "80099"):
             figures(image_id)
