@@ -1,6 +1,7 @@
 """CPU 平行計算：每個工作處理一張圖的所有設定，回傳可加總的計數。"""
 
 import os
+import time
 
 # 每個子程序只用一條執行緒，避免互搶 CPU。必須在載入 NumPy 前設定。
 for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
@@ -21,14 +22,16 @@ WORKERS = _CORES if _CORES <= 4 else _CORES - 2
 
 def parallel_map(function, jobs):
     """依序回傳各工作的結果，並定期顯示進度。"""
-    results, step = [], max(1, len(jobs) // 6)
+    results, step, start = [], max(1, len(jobs) // 10), time.time()
 
     with get_context("spawn").Pool(WORKERS) as pool:
         for result in pool.imap(function, jobs):
             results.append(result)
 
             if len(results) % step == 0:
-                print(f"  {len(results)}/{len(jobs)}", flush=True)
+                elapsed = time.time() - start
+                remaining = elapsed / len(results) * (len(jobs) - len(results))
+                print(f"  {len(results)}/{len(jobs)}　已用 {elapsed:.0f} 秒，約剩 {remaining:.0f} 秒", flush=True)
 
     return results
 

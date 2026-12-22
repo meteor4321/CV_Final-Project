@@ -5,12 +5,13 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+from scipy.ndimage import percentile_filter
 
 # 共用模組放在專案根目錄的 src。
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
 from adaptive_canny import Config, EdgeDetector, hysteresis
-from boundary_eval import Matcher, image_ids, load_image, load_truth
+from boundary_eval import Matcher, image_ids, load_image, load_truth, local_contrast
 from gpu_scan import BatchScanner, device_name
 
 
@@ -55,7 +56,19 @@ def main():
     assert full[0] == full[1] == full[2] == full[3]
     print("OK 雙門檻連接與一對一配對")
 
+    check_contrast()
     check_batch()
+
+
+def check_contrast():
+    """快速版局部對比要與 SciPy 的百分位濾波完全相同。"""
+    for image_id in ("100075", "80099"):
+        image = load_image("trainval", image_id)
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        p90, p10 = (percentile_filter(gray, q, size=15, mode="mirror") for q in (90, 10))
+        assert np.array_equal(local_contrast(image), p90 - p10), image_id
+
+    print("OK 局部對比與 SciPy 相同")
 
 
 def check_batch():

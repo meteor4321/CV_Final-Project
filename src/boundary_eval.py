@@ -9,7 +9,6 @@ from pathlib import Path
 import cv2
 import numpy as np
 from scipy.io import loadmat
-from scipy.ndimage import percentile_filter
 from scipy.optimize import linear_sum_assignment
 from scipy.sparse import coo_array, csr_array
 from scipy.sparse.csgraph import connected_components
@@ -37,10 +36,24 @@ def load_truth(split, image_id):
 
 
 def local_contrast(image_bgr, size=15):
-    """灰階視窗內 P90 - P10，圖邊以鏡射補值。"""
-    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY).astype(np.float32)
-    return (percentile_filter(gray, 90, size=size, mode="mirror")
-            - percentile_filter(gray, 10, size=size, mode="mirror"))
+    """灰階視窗內 P90 - P10，圖邊以鏡射補值。
+
+    結果與 scipy.ndimage.percentile_filter 相同。做法是對每個灰階值 v，用方框濾波
+    數出視窗內有幾個像素不大於 v；數量還不到指定名次時，該百分位就比 v 大。
+    """
+    gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
+    high, low = (int(size * size * q) for q in (0.9, 0.1))
+    p90, p10 = np.zeros(gray.shape, np.int16), np.zeros(gray.shape, np.int16)
+
+    # 從最小灰階開始累加，兩個百分位都少算同樣的起點，相減後抵銷。
+    for value in range(int(gray.min()), int(gray.max())):
+        inside = (gray <= value).astype(np.uint8)
+        count = cv2.boxFilter(inside, cv2.CV_16S, (size, size), normalize=False,
+                              borderType=cv2.BORDER_REFLECT_101)
+        p90 += count <= high
+        p10 += count <= low
+
+    return (p90 - p10).astype(np.float32)
 
 
 def candidate_graph(pred, truth, max_dist=MAX_DIST):

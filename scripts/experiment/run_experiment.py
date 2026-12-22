@@ -201,9 +201,11 @@ def tune():
     ids = image_ids("trainval")
     print(f"裝置：{device_name()}　圖片：{len(ids)} 張", flush=True)
 
+    print("\n準備 1／2：估計低對比上限", flush=True)
     limit = float(np.percentile(contour_contrast(ids), 25))
     print(f"低對比上限：{limit:g}", flush=True)
 
+    print("\n準備 2／2：計算共用梯度並放進 GPU", flush=True)
     scan = Scan(BatchScanner("trainval", ids, limit, SIGMAS), OUT / "trainval_scan.csv")
 
     print("\n第 1 段：共用的平滑強度與門檻比例", flush=True)
