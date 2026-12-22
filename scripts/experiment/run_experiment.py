@@ -9,7 +9,7 @@
    最佳 F1 的平均最高者，避免偏袒其中一組。
 2. 區域組的區塊大小、百分位、係數範圍全部交叉組合掃描，每種組合都重掃 alpha 與 tau。
 3. 在各組領先的設定附近，用更細的間距再掃一次。
-4. 掃描用 GPU 近似配對；各組前三名改用最小成本配對重算，再定案。
+4. 掃描用 GPU 近似配對；各組前兩名改用最小成本配對重算，再定案。
 5. 無插值組沿用區域組參數，不另外調整。
 """
 
@@ -41,25 +41,27 @@ TUNED = ("fixed", "global", "region")
 
 # ---------- 搜尋範圍 ----------
 
-SIGMAS = (1.0, 1.5, 2.0, 2.5, 3.0)
-RATIOS = (0.3, 0.4, 0.5, 0.6, 0.7)
-HIGHS = tuple(range(20, 201, 20))
-TAUS = (10, 40, 70)
+# 範圍依 15 張開發圖的快速檢查縮小：sigma 1、1.5 與 5 都較差，低／高門檻比例
+# 影響很小，最佳高門檻隨 sigma 由 50 降到 20，最佳 alpha（P90）約 1.0 到 1.2。
+SIGMAS = (2.0, 3.0, 4.0)
+RATIOS = (0.4, 0.6)
+HIGHS = (10, 20, 30, 40, 50, 60)
+TAUS = (10, 40)
 
 # 百分位不同，梯度尺度也不同，alpha 的掃描範圍跟著平移。
 ALPHAS = {
-    85: np.arange(1.2, 3.01, 0.3),
-    90: np.arange(1.0, 2.21, 0.2),
-    95: np.arange(0.6, 1.51, 0.15),
+    85: np.array([1.0, 1.2, 1.5, 1.8]),
+    90: np.array([0.8, 1.0, 1.2, 1.4]),
+    95: np.array([0.55, 0.7, 0.85, 1.0]),
 }
 
 BLOCKS = (16, 32, 64)
 PERCENTILES = (85.0, 90.0, 95.0)
 
-# 後三種限制「調高門檻」的幅度，用來檢查強梯度區塊漏掉輪廓的問題。
-CLIPS = ((0.5, 1.5), (0.75, 1.25), (0.25, 1.75), (0.5, 1.25), (0.5, 1.0), (0.25, 1.0))
+# 最後一種只調低、不調高門檻，用來檢查強梯度區塊漏掉輪廓的問題。
+CLIPS = ((0.5, 1.5), (0.75, 1.25), (0.5, 1.0))
 
-FINALISTS = 3
+FINALISTS = 2
 
 
 def grid(base):
@@ -77,7 +79,8 @@ def grid(base):
 def neighbours(config):
     """領先設定附近的細部範圍。"""
     if config.method == "fixed":
-        return [config.but(high=config.high + step) for step in range(-15, 16, 5)]
+        return [config.but(high=config.high + step) for step in range(-10, 11, 5)
+                if config.high + step > 0]
 
     return [
         config.but(alpha=round(config.alpha + d_alpha, 3), tau=config.tau + d_tau)
@@ -230,6 +233,7 @@ def tune():
 
     # 決選：所有候選一起算，讓每張圖的共用步驟只做一次。
     finalists = [c for m in TUNED for c in scan.top(m, FINALISTS, **limits[m])]
+    print(f"共掃描 {len(scan.f1)} 組設定", flush=True)
     print(f"\n第 4 段：用正式配對重算 {len(finalists)} 組決選設定", flush=True)
     p, r, f = scores(evaluate("trainval", ids, finalists, limit).sum(0))
     scan.save("exact", finalists, p, r, f)
