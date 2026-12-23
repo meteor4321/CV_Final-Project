@@ -25,7 +25,7 @@ except Exception:
     ON_GPU = False
 
 
-# 一個 uint64 整數存放 64 張二值圖的同一個像素。
+# 每個整數可存放的二值圖張數。
 WORD = 64
 
 # 八方向連接，只在同一張影像內進行。
@@ -44,7 +44,7 @@ def device_name():
 # ---------- 位元打包 ----------
 
 def pack(maps, owner):
-    """把 maps[owner] 的二值圖每 64 張壓成一張 uint64 圖。"""
+    """把 maps[owner] 的多張二值圖壓成整數圖，每個位元代表一張。"""
     words = xp.zeros((-(-len(owner) // WORD), *maps.shape[1:]), xp.uint64)
 
     for bit in range(min(WORD, len(owner))):
@@ -58,7 +58,7 @@ def any_by_image(words, owner, images):
     """還原打包的二值圖，並把同一張影像的各標註者結果取聯集。"""
     result = xp.zeros((images, *words.shape[1:]), bool)
 
-    # 同一影像的標註者編號相鄰且少於 64 位，所以同一個位元層中每張影像最多出現一次。
+    # 逐一取出各位元層，合併到所屬影像。
     for bit in range(min(WORD, len(owner))):
         index = owner[bit::WORD]
         layer = (words[:len(index)] >> xp.uint64(bit)) & xp.uint64(1)
@@ -68,7 +68,7 @@ def any_by_image(words, owner, images):
 
 
 def popcount(words):
-    """計算所有整數中位元 1 的總數，依序合併相鄰的 2、4、8 個位元。"""
+    """計算打包後的二值圖共有幾個像素為真。"""
     m1, m2, m4 = (
         xp.uint64(v)
         for v in (0x5555555555555555, 0x3333333333333333, 0x0F0F0F0F0F0F0F0F)
@@ -220,7 +220,7 @@ class ImageBatch:
         return keep[labels] & candidate
 
     def count(self, config):
-        """回傳全圖與低對比區域的配對計數，形狀 (2, 4)，欄位見 boundary_eval.FIELDS。"""
+        """回傳全圖與低對比區域的配對計數，形狀 (遮罩, 計數)，欄位見 boundary_eval.FIELDS。"""
         edges = self.detect(config)
         hit_pred, hit_truth = greedy_match(pack(edges, self.owner), self.truth)
         any_hit = any_by_image(hit_pred, self.owner, len(edges))
@@ -250,7 +250,7 @@ class BatchScanner:
         ]
 
     def scores(self, configs):
-        """回傳精確率、召回率與 F1，形狀皆為 (設定, 2)，第二維是全圖與低對比區域。"""
+        """回傳精確率、召回率與 F1，形狀皆為 (設定, 遮罩)，遮罩依序為全圖與低對比區域。"""
         totals = [sum(batch.count(config) for batch in self.batches) for config in configs]
 
         return scores(np.array(totals))

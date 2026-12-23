@@ -43,7 +43,7 @@ def load_truth(split, image_id):
 
 
 def local_contrast(image_bgr, size=15):
-    """局部對比度：灰階視窗內第 90 與第 10 百分位數的差，影像邊緣以鏡射補值。
+    """局部對比度：灰階視窗內高、低百分位數的差，影像邊緣以鏡射補值。
 
     對每個灰階值 v，用方框濾波數出視窗內不大於 v 的像素數；數量未達指定名次時，
     百分位數就比 v 大。比逐視窗排序快，結果與 scipy.ndimage.percentile_filter 相同。
@@ -69,7 +69,7 @@ def local_contrast(image_bgr, size=15):
 def candidate_graph(pred, truth, max_dist=MAX_DIST):
     """找出容許距離內的所有點對，回傳稀疏矩陣（列為預測點，行為人工點）與容許距離。
 
-    矩陣存的是距離加 1，因為稀疏矩陣把 0 視為沒有連線。
+    矩陣儲存平移後的距離，避免零距離被視為沒有連線。
     """
     height, width = pred.shape
     radius = max_dist * np.hypot(height, width)
@@ -103,7 +103,7 @@ def _minimum_cost_pairs(graph, radius):
     """最小成本的一對一配對，回傳配對的預測點與人工點編號。
 
     互不相連的點群彼此獨立，分開求解的總和仍是全域最佳。超出容許距離的點對，
-    成本設為兩點都不配對的 2 * OUTLIER_COST * radius，求解後再移除。
+    成本設為兩點都不配對的成本，求解後再移除。
     """
     n, m = graph.shape
     links = coo_array(graph)
@@ -179,7 +179,7 @@ class Matcher:
             yield hit_pred, hit_truth
 
     def count(self, pred, masks):
-        """在全圖完成配對，再依各遮罩計數。回傳形狀 (遮罩數, 4)，欄位見 FIELDS。"""
+        """在全圖完成配對，再依各遮罩計數。回傳形狀 (遮罩, 計數)，欄位見 FIELDS。"""
         any_hit = np.zeros_like(pred)
         result = np.zeros((len(masks), 4), np.int64)
 

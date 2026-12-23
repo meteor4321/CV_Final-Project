@@ -51,7 +51,7 @@ def lab_gradient(image_bgr, sigma=1.0):
     """計算 Lab 彩色梯度，回傳梯度大小與取整後的 x、y 分量。"""
     lab = cv2.cvtColor(image_bgr.astype(np.float32) / 255.0, cv2.COLOR_BGR2Lab)
 
-    # 視窗半徑取 2 sigma，例如 sigma = 1 時為 5x5。
+    # 視窗大小隨 sigma 調整。
     size = 2 * int(np.ceil(2 * sigma)) + 1
     lab = cv2.GaussianBlur(
         lab, (size, size), sigmaX=sigma, sigmaY=sigma, borderType=cv2.BORDER_DEFAULT,
@@ -75,7 +75,7 @@ def non_maximum_suppression(dx16, dy16):
         """各像素往下 a 格、往右 b 格的鄰點。"""
         return p[1 + a:p.shape[0] - 1 + a, 1 + b:p.shape[1] - 1 + b]
 
-    # 以整數計算 tan 22.5° 與 tan 67.5°（放大 2^15 倍），把方向分成水平、垂直與兩條對角線。
+    # 用整數運算把梯度方向分成水平、垂直與兩條對角線。
     ax, ay = np.abs(dx), np.abs(dy) << 15
     tg22 = ax * 13573
     tg67 = tg22 + (ax << 16)

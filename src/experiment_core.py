@@ -15,7 +15,7 @@ import numpy as np
 from adaptive_canny import EdgeDetector
 from boundary_eval import Matcher, load_image, load_truth, local_contrast
 
-# 四核以下全部使用，超過四核時保留兩核給其他程式。
+# 核心數較多時，保留部分核心給其他程式。
 _CORES = os.cpu_count() or 2
 WORKERS = _CORES if _CORES <= 4 else _CORES - 2
 
@@ -71,7 +71,7 @@ def near_block_border(shape, block, reach=2):
 
 
 def _evaluate_image(job):
-    """計算一張影像在所有設定下的配對計數，形狀 (設定, 遮罩, 4)。"""
+    """計算一張影像在所有設定下的配對計數，形狀 (設定, 遮罩, 計數)。"""
     split, image_id, configs, limit, border_block = job
     cv2.setNumThreads(1)
 
@@ -109,7 +109,7 @@ def _evaluate_image(job):
 
 
 def evaluate(split, ids, configs, limit=None, border_block=None):
-    """以最小成本配對計分，回傳形狀 (影像, 設定, 遮罩, 4)。
+    """以最小成本配對計分，回傳形狀 (影像, 設定, 遮罩, 計數)。
 
     遮罩依序為全圖、低對比區域、區塊交界。limit 或 border_block 為 None 時省略對應遮罩。
     """

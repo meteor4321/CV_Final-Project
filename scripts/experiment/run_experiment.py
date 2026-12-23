@@ -1,15 +1,15 @@
 """選擇參數，並比較四種門檻方法。
 
     python run_experiment.py tune       用 trainval 估計低對比臨界值、選擇參數
-    python run_experiment.py test       用選定的參數，在 test 的 200 張影像上比較
-    python run_experiment.py trainval   用選定的參數，在 trainval 的 300 張影像上比較
+    python run_experiment.py test       用選定的參數，在 test 上比較四種方法
+    python run_experiment.py trainval   用選定的參數，在 trainval 上比較四種方法
 
 參數依全圖 F1 選擇，步驟如下：
 1. 掃描四種方法共用的 sigma 與低／高門檻比例，取固定門檻、全圖自適應、區域自適應
    三者最佳 F1 的平均最高者。
 2. 交叉掃描區域自適應的區塊大小、梯度百分位與縮放係數範圍。
 3. 在領先的設定附近，用較小的間距再掃描一次。
-4. 前三步使用貪婪配對；各方法的前兩名以最小成本配對重算，選出最後的參數。
+4. 前三步使用貪婪配對；各方法領先的設定以最小成本配對重算，選出最後的參數。
 5. 區域自適應（無插值）沿用區域自適應的參數。
 """
 
@@ -41,7 +41,7 @@ TUNED = ("fixed", "global", "region")
 
 # ---------- 搜尋範圍 ----------
 
-# 範圍依 15 張 trainval 影像的初步掃描決定。
+# 範圍依部分 trainval 影像的初步掃描決定。
 SIGMAS = (2.0, 3.0, 4.0)
 RATIOS = (0.4, 0.6)
 HIGHS = (10, 20, 30, 40, 50, 60)
@@ -303,7 +303,7 @@ def environment():
 
 
 def bootstrap(counts, repeats=2000, seed=327):
-    """以影像為單位重複抽樣，回傳每次抽樣的分數，形狀 (repeats, 方法, 遮罩, 3)。"""
+    """以影像為單位重複抽樣，回傳每次抽樣的分數，形狀 (repeats, 方法, 遮罩, 分數)。"""
     rng = np.random.default_rng(seed)
     n = len(counts)
     weights = rng.multinomial(n, np.full(n, 1 / n), size=repeats)
@@ -356,7 +356,7 @@ def compare(split):
         for j, method in enumerate(METHODS)
     }
 
-    # 全圖 - 固定、區域 - 全圖、區域 - 無插值的差值與 95% 信賴區間。
+    # 計算兩兩方法的分數差值與信賴區間。
     differences = {
         f"{METHODS[a]} - {METHODS[b]}": {
             mask: {

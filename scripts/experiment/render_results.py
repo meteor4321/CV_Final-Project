@@ -1,8 +1,8 @@
 """輸出例圖，並分析門檻調高與調低的影響。
 
-    python render_results.py                      畫 trainval 的 100075 與 80099
-    python render_results.py test 253092 326025   畫指定的 test 影像
-    python render_results.py diagnose             依門檻是否調高，分組計算 trainval 的召回率
+    python render_results.py                  畫預設的 trainval 影像
+    python render_results.py test <影像 ID>   畫指定的 test 影像，可輸入多個 ID
+    python render_results.py diagnose         依門檻是否調高，分組計算 trainval 的召回率
 """
 
 import json
@@ -46,7 +46,7 @@ def settings():
 
 
 def draw(shape, *layers):
-    """在白底上依序畫出 (遮罩, 顏色)，線條加粗為 2 像素。"""
+    """在白底上依序畫出 (遮罩, 顏色)，並加粗線條。"""
     canvas = np.full((*shape, 3), 255, np.uint8)
 
     for mask, color in layers:

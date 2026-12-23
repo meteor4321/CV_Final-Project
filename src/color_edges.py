@@ -7,7 +7,7 @@ import numpy as np
 # 三個通道相同時，讓合成梯度等於單一通道的梯度。
 DI_ZENZO_SCALE = 1.0 / np.sqrt(3.0)
 
-# L 的範圍是 0 到 100，換算到 0 到 255；a、b 使用同一個倍率。
+# 把 Lab 梯度換算到 8 位元影像的尺度，三個通道使用同一個倍率。
 LAB_GRADIENT_SCALE = 255.0 / 100.0
 
 
@@ -49,7 +49,7 @@ def detect_edges(
     l2_gradient=True,
     float_smoothing=True,
 ):
-    """用固定雙門檻偵測邊緣，回傳 0 與 255 的二值圖。
+    """用固定雙門檻偵測邊緣，回傳二值邊緣圖。
 
     method            grayscale、channel_union、di_zenzo 或 di_zenzo_lab
     thresholds        (低門檻, 高門檻)
@@ -88,13 +88,13 @@ def detect_edges(
 
         magnitude, direction = di_zenzo_gradient(blurred, sobel_aperture)
 
-        # OpenCV 使用 7×7 Sobel 時，會把梯度與門檻都乘上 1/16。
+        # 配合 OpenCV 對大型 Sobel 視窗的縮放規則。
         sobel_scale = 1 / 16 if sobel_aperture == 7 else 1
         magnitude *= DI_ZENZO_SCALE * sobel_scale
         if method == "di_zenzo_lab":
             magnitude *= LAB_GRADIENT_SCALE
 
-        # cv2.Canny 接受 16 位元整數的 x、y 梯度分量。
+        # 轉成 cv2.Canny 接受的整數梯度分量。
         dx = np.rint(magnitude * np.cos(direction)).astype(np.int16)
         dy = np.rint(magnitude * np.sin(direction)).astype(np.int16)
 

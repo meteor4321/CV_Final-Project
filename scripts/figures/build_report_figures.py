@@ -1,4 +1,4 @@
-"""產生報告中的 5 張圖，並印出圖中的主要數字。
+"""產生報告中的圖，並印出圖中的主要數字。
 
     python scripts/figures/build_report_figures.py
 
@@ -103,7 +103,7 @@ def save(fig, name):
 # ---------- 圖 1：門檻高低的影響 ----------
 
 def threshold_sensitivity():
-    """同一張影像在三種高門檻下的邊緣圖。"""
+    """同一張影像在不同高門檻下的邊緣圖。"""
     configs, _ = settings()
     image = load_image("trainval", BEAR)
     detector = EdgeDetector(image, configs["fixed"].sigma)
@@ -365,7 +365,7 @@ def causes():
 
 
 def parameter_table(scan):
-    """印出報告表 4 下半部：各參數值在粗略掃描中的最佳結果。"""
+    """整理各參數值在粗略掃描中的最佳結果。"""
     # 只取所有設定都掃描過的 alpha 與 tau。
     grid = {
         85.0: (1.0, 1.2, 1.5, 1.8),
