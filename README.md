@@ -14,6 +14,7 @@
 | `outputs/experiment/` | 四組正式比較的輸出 |
 | `docs/diagrams/` | draw.io 圖表 |
 | `docs/notes/` | 講稿、算法說明、待辦 |
+| `submission/` | 繳交用的程式碼整理版（壓縮檔只在本機） |
 | `CV_Obsidian/` | Obsidian 研究筆記 |
 | `author-kit-CVPR2026-v1-latex/` | LaTeX 提案、進度報告與範本 |
 | `References/papers/`、`References/course/` | 論文、課程說明（只在本機） |
