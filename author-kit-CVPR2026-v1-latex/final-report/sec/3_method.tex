@@ -1,0 +1,70 @@
+\section{Method}
+\label{sec:method}
+
+圖~\ref{fig:pipeline} 是整體流程。上排是 Canny 的基本步驟，四種方法完全相同；下排是門檻估計，也是四種方法唯一不同的地方。這樣安排後，結果的差異就能歸因於門檻設定。
+
+\subsection{共用的 Canny 步驟}
+
+\paragraph{彩色梯度。}
+我們先將照片轉換到 CIELAB 色彩空間（以下簡稱 Lab）。它用三個數值表示顏色：$L$ 是明度，$a$ 是偏綠或偏紅，$b$ 是偏藍或偏黃。接著以高斯平滑降低雜訊，平滑強度由標準差 $\sigma$ 控制，數值越大，照片越模糊。
+
+之後用 Sobel 運算分別計算三個通道的水平變化 $L_x,a_x,b_x$ 與垂直變化 $L_y,a_y,b_y$，並依 Di Zenzo 的方法合成~\cite{dizenzo1986,vandeweijer2004}：
+\begin{equation}
+\begin{aligned}
+g_{xx}&=L_x^2+a_x^2+b_x^2,\qquad g_{yy}=L_y^2+a_y^2+b_y^2,\\
+g_{xy}&=L_xL_y+a_xa_y+b_xb_y,\\
+M&=s\sqrt{\tfrac12\Bigl(g_{xx}+g_{yy}+\sqrt{(g_{xx}-g_{yy})^2+4g_{xy}^2}\Bigr)}.
+\end{aligned}
+\label{eq:gradient}
+\end{equation}
+$M$ 就是梯度幅值，代表顏色變化最大的方向上，變化有多強。常數 $s=\frac{1}{\sqrt3}\cdot\frac{255}{100}$ 只用來調整數值的尺度，不影響位置之間的強弱順序。
+
+\paragraph{非極大值抑制。}
+一條邊緣附近通常有好幾個像素的梯度都很大。非極大值抑制沿著梯度方向比較相鄰像素，只留下最大的那一個，讓邊緣變細。
+
+\paragraph{雙門檻連接。}
+細化後的點分成三類。梯度幅值超過\textbf{高門檻} $T_H$ 的點直接保留；低於\textbf{低門檻} $T_L$ 的點直接去除；介於兩者之間的點，只有在能沿著相鄰像素連到前者時才保留。四種方法都固定 $T_L=0.4\,T_H$，因此以下只需要說明 $T_H$ 如何決定。
+
+\subsection{區域自適應門檻}
+\label{sec:adaptive}
+
+\paragraph{第一步：由整張照片決定基準。}
+令 $q_g$ 為整張照片梯度幅值的第 85 百分位數，也就是有 85\% 的像素不超過這個值。使用百分位數而不用最大值，可以避免少數極端的像素左右結果。全圖的高門檻為
+\begin{equation}
+T_g=\max(\alpha\,q_g,\ \tau),
+\label{eq:global}
+\end{equation}
+其中倍率 $\alpha$ 控制門檻整體的高低。$\tau$ 是\textbf{高門檻下限}，避免在幾乎沒有變化的照片中，門檻低到把雜訊也當成邊緣。
+
+\paragraph{第二步：依區塊調整。}
+將照片切成 $64\times64$ 像素的\textbf{區塊}，並計算每個區塊 $b$ 自己的第 85 百分位數 $q_b$。它與 $q_g$ 的比值反映這個區塊的變化比整張照片強還是弱。\textbf{區塊縮放係數}與區塊門檻為
+\begin{equation}
+r_b=\mathrm{clip}\!\left(\frac{q_b}{q_g},\,0.5,\,1.0\right),\qquad T_b=T_g\,r_b.
+\label{eq:block}
+\end{equation}
+$\mathrm{clip}$ 表示把數值限制在指定範圍內。因此，變化較弱的區塊會調低門檻，但最多調低一半；變化較強的區塊則維持 $T_g$。程式中另外為分母設定極小的下限，避免除以零。
+
+\paragraph{第三步：平滑銜接。}
+如果每個區塊直接使用自己的門檻，門檻會在區塊交界處突然改變。我們把 $T_b$ 放在各區塊的中心，以雙線性插值算出每個像素的門檻 $\tilde T$；也就是依照像素到周圍區塊中心的距離，將這些區塊的門檻加權平均。最後再套用一次下限：
+\begin{equation}
+T_H(x,y)=\max\bigl(\tilde T(x,y),\ \tau\bigr).
+\label{eq:final}
+\end{equation}
+
+\subsection{四種比較方法}
+\label{sec:variants}
+
+為了分開檢查每項設計的作用，我們比較以下四種方法。除了參數選擇造成的數值差異，相鄰兩種只差一項設計。圖~\ref{fig:maps} 顯示它們在同一張照片上的高門檻。
+\begin{itemize}
+  \item \textbf{固定門檻：}所有照片共用同一個 $T_H$。
+  \item \textbf{全圖自適應：}每張照片依式~\eqref{eq:global} 算出一個門檻，整張共用。
+  \item \textbf{區域自適應：}使用完整的三個步驟，門檻隨位置改變。
+  \item \textbf{區域自適應（無插值）：}省略第三步的插值，整個區塊直接使用 $T_b$，並套用相同的下限 $\tau$。
+\end{itemize}
+
+\begin{figure}[!t]
+  \centering
+  \includegraphics[width=\linewidth]{threshold_maps.png}
+  \caption{四種方法在影像 \texttt{326025} 上的高門檻。固定門檻為 40.0，全圖自適應為 45.8，兩種區域自適應都介於 35.0 到 54.2。}
+  \label{fig:maps}
+\end{figure}

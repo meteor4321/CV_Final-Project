@@ -1,0 +1,31 @@
+% !TeX program = latexmk
+% CVPR 2026 Paper Template; see https://github.com/cvpr-org/author-kit
+\documentclass[10pt,twocolumn,letterpaper]{article}
+
+\usepackage{cvpr}
+\input{preamble}
+\graphicspath{{../../outputs/report/}}
+\renewcommand{\figurename}{圖}
+\renewcommand{\tablename}{表}
+
+\definecolor{cvprblue}{rgb}{0.21,0.49,0.74}
+\usepackage[pagebackref,breaklinks,colorlinks,allcolors=cvprblue]{hyperref}
+
+\def\confName{CVPR}
+\def\confYear{2026}
+
+\title{局部對比自適應門檻能否改善低對比區域的邊緣偵測？}
+\author{B133040020 鄭浩仁}
+
+\begin{document}
+\maketitle
+\input{sec/0_abstract}
+\input{sec/1_intro}
+\input{sec/2_related_work}
+\input{sec/3_method}
+\input{sec/4_results}
+\input{sec/5_discussion_conclusion}
+
+\bibliographystyle{ieeenat_fullname}
+\bibliography{main}
+\end{document}
