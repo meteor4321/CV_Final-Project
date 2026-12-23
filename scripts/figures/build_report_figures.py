@@ -1,9 +1,8 @@
-"""產生期末報告的圖，並印出圖說會引用的數字。
+"""產生報告中的 5 張圖，並印出圖中的主要數字。
 
     python scripts/figures/build_report_figures.py
 
-使用凍結的正式參數，只重畫少數例圖，不選參數、不重跑整個測試集。
-每張例圖的計數會先和 test_per_image.csv 核對，不一致就停止。
+使用 frozen_config.json 的參數。案例圖的計數會與 test_per_image.csv 核對。
 """
 
 import csv
@@ -31,7 +30,9 @@ OUT = ROOT / "outputs" / "report"
 BLUE, ORANGE, GREEN, RED = "#0072B2", "#D55E00", "#009E73", "#D52828"
 INK, MUTED, GRID = "#222222", "#666666", "#DDDDDD"
 GIRAFFE, LYNX, BEAR = "253092", "326025", "100075"
-COLUMN, PAGE = 3.25, 6.875                                     # CVPR 單欄與雙欄寬度（英吋）
+
+# CVPR 單欄與雙欄的寬度（英吋）。
+COLUMN, PAGE = 3.25, 6.875
 
 plt.rcParams.update({
     "font.sans-serif": ["Microsoft JhengHei", "DejaVu Sans"],
@@ -47,12 +48,16 @@ plt.rcParams.update({
 
 
 def settings():
+    """讀取四種方法的參數與低對比臨界值。"""
     frozen = json.loads((DATA / "frozen_config.json").read_text(encoding="utf-8"))
 
-    return {name: Config(**value) for name, value in frozen["configs"].items()}, frozen["low_contrast_limit"]
+    configs = {name: Config(**value) for name, value in frozen["configs"].items()}
+
+    return configs, frozen["low_contrast_limit"]
 
 
 def saved_counts():
+    """讀取每張測試影像的配對計數。"""
     with open(DATA / "test_per_image.csv", encoding="utf-8") as file:
         return {
             (row["image_id"], row["method"], row["region"]):
@@ -62,11 +67,12 @@ def saved_counts():
 
 
 def rgb(image):
+    """BGR 轉 RGB。"""
     return cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
 
 
 def paint(shape, *layers, thick=2):
-    """白底，依序疊上 (遮罩, 顏色)。線條加粗，縮圖後仍看得見。"""
+    """在白底上依序畫出 (遮罩, 顏色)，線條加粗為 thick 像素。"""
     canvas = np.full((*shape, 3), 255, np.uint8)
 
     for mask, color in layers:
@@ -77,6 +83,7 @@ def paint(shape, *layers, thick=2):
 
 
 def show(ax, panel, title=None, **options):
+    """顯示影像並移除座標刻度。"""
     shown = ax.imshow(panel, **options)
     ax.set_xticks([])
     ax.set_yticks([])
@@ -88,6 +95,7 @@ def show(ax, panel, title=None, **options):
 
 
 def save(fig, name):
+    """存成 PNG。"""
     fig.savefig(OUT / f"{name}.png", bbox_inches="tight", pad_inches=0.02)
     plt.close(fig)
 
@@ -95,6 +103,7 @@ def save(fig, name):
 # ---------- 圖 1：門檻高低的影響 ----------
 
 def threshold_sensitivity():
+    """同一張影像在三種高門檻下的邊緣圖。"""
     configs, _ = settings()
     image = load_image("trainval", BEAR)
     detector = EdgeDetector(image, configs["fixed"].sigma)
@@ -113,24 +122,32 @@ def threshold_sensitivity():
 # ---------- 圖 2：流程 ----------
 
 def pipeline():
+    """區域自適應的流程圖。"""
     configs, _ = settings()
     region = configs["region"]
     image = load_image("test", LYNX)
     detector = EdgeDetector(image, region.sigma)
     high = detector.high_threshold(region)
 
-    top = ((rgb(image), "輸入影像", {}),
-           (np.clip(detector.magnitude, 0, 160), "Lab 彩色梯度", {"cmap": "gray"}),
-           (cv2.dilate(np.clip(detector.thin, 0, 90), np.ones((2, 2))), "非極大值抑制", {"cmap": "gray"}),
-           (paint(high.shape, (detector.detect(region), INK)), "雙門檻連接後的邊緣圖", {}))
+    thin = cv2.dilate(np.clip(detector.thin, 0, 90), np.ones((2, 2)))
+    top = (
+        (rgb(image), "輸入影像", {}),
+        (np.clip(detector.magnitude, 0, 160), "Lab 彩色梯度", {"cmap": "gray"}),
+        (thin, "非極大值抑制", {"cmap": "gray"}),
+        (paint(high.shape, (detector.detect(region), INK)), "雙門檻連接後的邊緣圖", {}),
+    )
 
-    bottom = ((detector.scale_map(region, False), "區塊縮放係數 $r_b$", {"cmap": "cividis", "vmin": 0.5, "vmax": 1}),
-              (high, "插值後的高門檻 $T_H$", {"cmap": "cividis"}))
+    scale_colors = {"cmap": "cividis", "vmin": 0.5, "vmax": 1}
+    bottom = (
+        (detector.scale_map(region, False), "區塊縮放係數 $r_b$", scale_colors),
+        (high, "插值後的高門檻 $T_H$", {"cmap": "cividis"}),
+    )
 
     fig = plt.figure(figsize=(PAGE, 2.75))
     width, height, gap = 0.205, 0.342, 0.06
 
     def place(column, y, item):
+        """在第 column 欄、高度 y 放一張圖。"""
         ax = fig.add_axes((column * (width + gap), y, width, height))
         panel, title, options = item
         shown = show(ax, panel, title, **options)
@@ -140,10 +157,12 @@ def pipeline():
     lower = [place(i + 1, 0.03, item) for i, item in enumerate(bottom)]
 
     def arrow(a, start, b, end):
+        """從子圖 a 的 start 畫箭頭到子圖 b 的 end，座標以子圖寬高為單位。"""
         fig.add_artist(FancyArrowPatch(
             a.get_position().get_points()[0] + np.array(start) * a.get_position().size,
             b.get_position().get_points()[0] + np.array(end) * b.get_position().size,
-            transform=fig.transFigure, arrowstyle="-|>", mutation_scale=9, color=MUTED, linewidth=1.1,
+            transform=fig.transFigure, arrowstyle="-|>", mutation_scale=9,
+            color=MUTED, linewidth=1.1,
         ))
 
     for left, right in zip(axes, axes[1:]):
@@ -154,16 +173,23 @@ def pipeline():
     arrow(lower[1][0], (1.02, 0.5), axes[3], (0.5, -0.03))
     fig.text(0.0, 0.2, "下排：門檻估計\n（四種方法只有這裡不同）", va="center", color=INK)
     save(fig, "pipeline")
-    print(f"圖 2 區域高門檻：{high.min():.1f} 到 {high.max():.1f}，全圖 {detector.high_threshold(configs['global']):.1f}")
+
+    t_global = detector.high_threshold(configs["global"])
+    print(f"圖 2 區域高門檻：{high.min():.1f} 到 {high.max():.1f}，全圖 {t_global:.1f}")
 
 
 # ---------- 圖 3：四種方法的高門檻 ----------
 
 def threshold_maps():
+    """四種方法在同一張影像上的高門檻。"""
     configs, _ = settings()
     detector = EdgeDetector(load_image("test", LYNX), configs["region"].sigma)
-    names = (("fixed", "固定門檻"), ("global", "全圖自適應"),
-             ("region_step", "區域自適應（無插值）"), ("region", "區域自適應"))
+    names = (
+        ("fixed", "固定門檻"),
+        ("global", "全圖自適應"),
+        ("region_step", "區域自適應（無插值）"),
+        ("region", "區域自適應"),
+    )
 
     fig, axes = plt.subplots(2, 2, figsize=(COLUMN, 2.35), layout="constrained")
 
@@ -181,7 +207,7 @@ def threshold_maps():
 # ---------- 圖 4：進步與退步案例 ----------
 
 def analyse(image_id, configs, limit, saved):
-    """回傳一張測試圖的全圖與區域自適應結果，並和已存的計數核對。"""
+    """計算一張測試影像的全圖自適應與區域自適應結果，並與 CSV 的計數核對。"""
     image, truths = load_image("test", image_id), load_truth("test", image_id)
     detector = EdgeDetector(image, configs["region"].sigma)
     matcher = Matcher(detector.thin > 0, truths)
@@ -197,14 +223,25 @@ def analyse(image_id, configs, limit, saved):
                 raise SystemExit(f"{image_id} {method} {name} 與 CSV 不同：{row.tolist()}")
 
         hits = list(matcher.match(edges))
-        result[method] = {"edges": edges, "tp": np.any([h[0] for h in hits], axis=0), "found": [h[1] for h in hits]}
+        result[method] = {
+            "edges": edges,
+            "tp": np.any([h[0] for h in hits], axis=0),
+            "found": [h[1] for h in hits],
+        }
 
-    ratio = np.broadcast_to(detector.high_threshold(configs["region"]), low.shape) / detector.high_threshold(configs["global"])
+    t_region = np.broadcast_to(detector.high_threshold(configs["region"]), low.shape)
+    ratio = t_region / detector.high_threshold(configs["global"])
 
-    # 依「門檻是否調高」拆開低對比區域的變化，供圖說與內文引用。
+    # 依門檻是否調高，分開統計低對比區域的變化。
     for name, area in (("調低或相同", ratio <= 1), ("調高", ratio > 1)):
-        extra = [np.count_nonzero(result[m]["edges"] & ~result[m]["tp"] & low & area) for m in ("global", "region")]
-        found = [sum(np.count_nonzero(f & low & area) for f in result[m]["found"]) for m in ("global", "region")]
+        extra = [
+            np.count_nonzero(r["edges"] & ~r["tp"] & low & area)
+            for r in result.values()
+        ]
+        found = [
+            sum(np.count_nonzero(f & low & area) for f in r["found"])
+            for r in result.values()
+        ]
         total = sum(np.count_nonzero(t & low & area) for t in truths)
         print(f"圖 4 {image_id} 門檻{name}：低對比未配對 {extra}，低對比找到 {found}／{total}")
 
@@ -214,11 +251,14 @@ def analyse(image_id, configs, limit, saved):
 
 
 def cases():
+    """進步與退步案例的比較圖。"""
     configs, limit = settings()
     saved = saved_counts()
-    fig, axes = plt.subplots(2, 5, figsize=(PAGE, 3.35), layout="constrained",
-                             gridspec_kw={"height_ratios": (1.5, 0.667)})
 
+    fig, axes = plt.subplots(
+        2, 5, figsize=(PAGE, 3.35), layout="constrained",
+        gridspec_kw={"height_ratios": (1.5, 0.667)},
+    )
     titles = ("輸入影像", "全圖自適應", "區域自適應", "門檻比值（區域÷全圖）", "找到的輪廓差異")
 
     for row, image_id in zip(axes, (GIRAFFE, LYNX)):
@@ -226,15 +266,22 @@ def cases():
         shape = ratio.shape
         found = {m: np.any(result[m]["found"], axis=0) for m in result}
         panels = [rgb(image)]
-        panels += [paint(shape, (r["edges"] & ~r["tp"], ORANGE), (r["tp"], GREEN)) for r in result.values()]
+        panels += [
+            paint(shape, (r["edges"] & ~r["tp"], ORANGE), (r["tp"], GREEN))
+            for r in result.values()
+        ]
 
         for ax, panel in zip(row, panels):
             show(ax, panel)
 
         shown = show(row[3], ratio, cmap="PuOr_r", vmin=0.6, vmax=1.4)
-        show(row[4], paint(shape, (np.any(truths, axis=0), "#CDCDCD"),
-                           (found["region"] & ~found["global"], BLUE),
-                           (found["global"] & ~found["region"], RED), thick=3))
+        show(row[4], paint(
+            shape,
+            (np.any(truths, axis=0), "#CDCDCD"),
+            (found["region"] & ~found["global"], BLUE),
+            (found["global"] & ~found["region"], RED),
+            thick=3,
+        ))
 
     for ax, title in zip(axes[0], titles):
         ax.set_title(title, pad=3)
@@ -247,7 +294,9 @@ def cases():
 # ---------- 圖 5：原因分析 ----------
 
 def causes():
-    groups = json.loads((DATA / "threshold_direction_recall.json").read_text(encoding="utf-8"))["trainval"]
+    """門檻調高與調低的召回率，以及高門檻下限的影響。"""
+    recall_file = DATA / "threshold_direction_recall.json"
+    groups = json.loads(recall_file.read_text(encoding="utf-8"))["trainval"]
     configs, _ = settings()
     chosen = configs["region"]
 
@@ -265,7 +314,11 @@ def causes():
 
     fig, (left, right) = plt.subplots(1, 2, figsize=(COLUMN, 1.95), layout="constrained")
 
-    for shift, key, name, color in ((-0.2, "recall_global", "全圖自適應", BLUE), (0.2, "recall_region", "區域自適應", ORANGE)):
+    # (a) 依門檻是否調高分組。
+    for shift, key, name, color in (
+        (-0.2, "recall_global", "全圖自適應", BLUE),
+        (0.2, "recall_region", "區域自適應", ORANGE),
+    ):
         values = [100 * groups[g][key] for g in ("門檻降低、低對比", "門檻升高、低對比")]
         bars = left.bar(np.arange(2) + shift, values, 0.36, color=color, label=name)
         left.bar_label(bars, fmt="%.1f", padding=1, fontsize=6.5)
@@ -273,16 +326,28 @@ def causes():
     left.set_xticks((0, 1), ("門檻\n沒有調高", "門檻\n調高"))
     left.set_ylim(0, 58)
     left.set_title("(a) 低對比召回率（%）")
-    left.legend(frameon=False, fontsize=6.5, loc="upper left", handlelength=1, borderpad=0, labelspacing=0.2)
+    left.legend(
+        frameon=False, fontsize=6.5, loc="upper left",
+        handlelength=1, borderpad=0, labelspacing=0.2,
+    )
 
+    # (b) 只改變高門檻下限。
     tau, precision, recall, _ = zip(*floor)
 
-    for values, name, color, marker, offset in ((precision, "精確率", BLUE, "o", (0, -11)), (recall, "召回率", ORANGE, "s", (4, 5))):
+    for values, name, color, marker, offset in (
+        (precision, "精確率", BLUE, "o", (0, -11)),
+        (recall, "召回率", ORANGE, "s", (4, 5)),
+    ):
         right.plot(tau, values, color=color, marker=marker, markersize=3.5, linewidth=1.4)
-        right.annotate(name, (tau[3], values[3]), xytext=offset, textcoords="offset points", fontsize=7)
+        right.annotate(
+            name, (tau[3], values[3]), xytext=offset, textcoords="offset points", fontsize=7,
+        )
 
     right.axvline(chosen.tau, color=MUTED, linewidth=0.7, linestyle=":")
-    right.annotate("選定值 35", (chosen.tau, 84), xytext=(3, 0), textcoords="offset points", fontsize=6.5, color=MUTED)
+    right.annotate(
+        "選定值 35", (chosen.tau, 84), xytext=(3, 0), textcoords="offset points",
+        fontsize=6.5, color=MUTED,
+    )
     right.set_xticks((25, 35, 45, 55))
     right.set_ylim(0, 90)
     right.set_xlabel("高門檻下限 $\\tau$", labelpad=1)
@@ -296,8 +361,17 @@ def causes():
 
     save(fig, "causes")
 
-    # 參數比較只取粗略掃描的共同格點，避免某個設定因額外細掃而占便宜。
-    grid = {85.0: (1.0, 1.2, 1.5, 1.8), 90.0: (0.8, 1.0, 1.2, 1.4), 95.0: (0.55, 0.7, 0.85, 1.0)}
+    parameter_table(scan)
+
+
+def parameter_table(scan):
+    """印出報告表 4 下半部：各參數值在粗略掃描中的最佳結果。"""
+    # 只取所有設定都掃描過的 alpha 與 tau。
+    grid = {
+        85.0: (1.0, 1.2, 1.5, 1.8),
+        90.0: (0.8, 1.0, 1.2, 1.4),
+        95.0: (0.55, 0.7, 0.85, 1.0),
+    }
     coarse = [
         row for row in scan
         if row["matching"] == "greedy" and row["method"] == "region"
@@ -310,8 +384,8 @@ def causes():
         for value in sorted({tuple(row[f] for f in fields) for row in coarse}):
             pool = [row for row in coarse if tuple(row[f] for f in fields) == value]
             best = max(pool, key=lambda row: float(row["F1"]))
-            print(fields, value, len(pool), {k: round(100 * float(best[k]), 1) for k in ("P", "R", "F1", "P_low", "R_low")},
-                  best["block"], best["percentile"], best["alpha"], best["tau"], best["clip_low"], best["clip_high"])
+            result = {k: round(100 * float(best[k]), 1) for k in ("F1", "P_low", "R_low")}
+            print(f"表 4 {'／'.join(fields)} = {'／'.join(value)}：{result}")
 
 
 if __name__ == "__main__":

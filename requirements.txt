@@ -3,5 +3,5 @@ scipy>=1.16
 opencv-python>=4.10
 matplotlib>=3.10
 
-# 只有用 GPU 選參數時需要；沒有 GPU 時程式會改用 NumPy，但會慢很多。
+# 使用 NVIDIA GPU 選擇參數時安裝
 # cupy-cuda12x

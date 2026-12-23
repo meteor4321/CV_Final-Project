@@ -23,7 +23,7 @@ B133040020 鄭浩仁，2026 電腦視覺期末專案。
 
 ## 準備資料
 
-資料集不附在壓縮檔內，請從 <https://github.com/BIDS/BSDS500> 下載，再整理成以下資料夾。`trainval` 是原本的 `train` 與 `val` 合併，共 300 張。
+資料集來自 <https://github.com/BIDS/BSDS500>，資料夾結構如下。`trainval` 是原本的 `train` 與 `val` 合併，共 300 張。
 
 ```
 Dataset_BSDS500/
@@ -33,7 +33,7 @@ Dataset_BSDS500/
   ground_truth/test/*.mat
 ```
 
-Colab 筆記本會自動完成下載與整理。
+`four_methods_colab.ipynb` 包含下載與整理資料的步驟。
 
 ## 執行方式
 
@@ -46,7 +46,7 @@ python scripts/figures/build_report_figures.py
 ```
 
 - `run_experiment.py test` 使用已選定的參數，會覆寫 `outputs/experiment/` 裡的測試結果。
-- 若要重新選參數，先移走 `outputs/experiment/frozen_config.json`，再執行 `run_experiment.py tune`。這一步建議使用 GPU。
+- 重新選擇參數：移走 `outputs/experiment/frozen_config.json`，再執行 `run_experiment.py tune`。正式實驗使用 Colab T4 GPU。
 
 正式實驗的環境：Python 3.13.18、OpenCV 4.14.0、NumPy 2.4.6、SciPy 1.16.3。
 
